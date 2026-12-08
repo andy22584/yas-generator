@@ -1,6 +1,3 @@
-# yas-generator
-Generador básico de Historias para Instagram
-=======
 <p align="center">
   <img src="static/icon.svg" width="96" height="96" alt="YAS Generator">
 </p>
