@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>YAS Generator</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div class="fondo-decorativo" aria-hidden="true"></div>
+
+  <header>
+    <div class="header-controles">
+      <label class="tema-switch" title="Modo claro/oscuro" data-i18n-title="tema_switch_titulo">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M12 3v2m0 14v2m9-9h-2M5 12H3m15.364-6.364-1.414 1.414M7.05 16.95l-1.414 1.414m12.728 0-1.414-1.414M7.05 7.05 5.636 5.636" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.6"/></svg>
+        <input id="check-tema" type="checkbox" checked>
+        <span class="switch-slider" aria-hidden="true"></span>
+        <svg viewBox="0 0 24 24" fill="none"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+      </label>
+
+      <div class="idioma-selector">
+        <button id="btn-idioma" class="idioma-boton" type="button" aria-haspopup="listbox">
+          <span class="bandera" id="idioma-bandera-actual"></span>
+          <span id="idioma-texto-actual">Español</span>
+          <svg class="idioma-caret" viewBox="0 0 24 24" fill="none"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <ul id="idioma-lista" class="idioma-lista" role="listbox" hidden>
+          <li data-idioma="es" role="option">
+            <span class="bandera">
+              <svg viewBox="0 0 30 20" xmlns="http://www.w3.org/2000/svg">
+                <rect width="30" height="20" fill="#fff"/>
+                <rect width="30" height="6.67" fill="#74ACDF"/>
+                <rect y="13.33" width="30" height="6.67" fill="#74ACDF"/>
+                <circle cx="15" cy="10" r="2.4" fill="#F6B40E" stroke="#85340A" stroke-width="0.25"/>
+              </svg>
+            </span>
+            <span class="idioma-nombre">Español</span>
+          </li>
+          <li data-idioma="en" role="option">
+            <span class="bandera">
+              <svg viewBox="0 0 30 20" xmlns="http://www.w3.org/2000/svg">
+                <rect width="30" height="20" fill="#fff"/>
+                <g fill="#B22234">
+                  <rect y="0" width="30" height="1.54"/>
+                  <rect y="3.08" width="30" height="1.54"/>
+                  <rect y="6.15" width="30" height="1.54"/>
+                  <rect y="9.23" width="30" height="1.54"/>
+                  <rect y="12.31" width="30" height="1.54"/>
+                  <rect y="15.38" width="30" height="1.54"/>
+                  <rect y="18.46" width="30" height="1.54"/>
+                </g>
+                <rect width="13" height="10.8" fill="#3C3B6E"/>
+                <g fill="#fff">
+                  <circle cx="2" cy="1.8" r="0.55"/><circle cx="5" cy="1.8" r="0.55"/><circle cx="8" cy="1.8" r="0.55"/><circle cx="11" cy="1.8" r="0.55"/>
+                  <circle cx="3.5" cy="3.6" r="0.55"/><circle cx="6.5" cy="3.6" r="0.55"/><circle cx="9.5" cy="3.6" r="0.55"/>
+                  <circle cx="2" cy="5.4" r="0.55"/><circle cx="5" cy="5.4" r="0.55"/><circle cx="8" cy="5.4" r="0.55"/><circle cx="11" cy="5.4" r="0.55"/>
+                  <circle cx="3.5" cy="7.2" r="0.55"/><circle cx="6.5" cy="7.2" r="0.55"/><circle cx="9.5" cy="7.2" r="0.55"/>
+                  <circle cx="2" cy="9" r="0.55"/><circle cx="5" cy="9" r="0.55"/><circle cx="8" cy="9" r="0.55"/><circle cx="11" cy="9" r="0.55"/>
+                </g>
+              </svg>
+            </span>
+            <span class="idioma-nombre">English</span>
+          </li>
+        </ul>
+      </div>
+
+      <button id="btn-opciones" class="icono-btn" type="button" title="Opciones" data-i18n-title="opciones">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" stroke="currentColor" stroke-width="1.6"/><path d="M19.4 13.5a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V19.5a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H4.5a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9.5a1.65 1.65 0 0 0 1-1.51V4.5a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9.5a1.65 1.65 0 0 0 1.51 1H19.5a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+
+    <div class="marca">
+      <span class="marca-icono">
+        <img src="/icon.svg" alt="" width="34" height="34">
+      </span>
+      <span class="marca-nombre">YAS Generator</span>
+    </div>
+    <p class="subtitulo">Yes, another story generator</p>
+  </header>
+
+  <main>
+    <section class="panel">
+      <div class="panel-header">
+        <h2 data-i18n="panel_slides_titulo">Slides</h2>
+      </div>
+
+      <div id="estado-vacio" class="estado-vacio">
+        <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect x="3" y="3" width="18" height="18" rx="2.5" stroke="currentColor" stroke-width="1.4"/>
+          <circle cx="9" cy="9" r="1.8" stroke="currentColor" stroke-width="1.4"/>
+          <path d="M5 17l4.5-5 3 3L17 10l2 2.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <p data-i18n="estado_vacio">Todavía no agregaste ninguna slide</p>
+      </div>
+
+      <div id="barra-seleccion" class="barra-seleccion" hidden>
+        <span id="seleccion-contador"></span>
+        <div class="barra-seleccion-botones">
+          <button id="btn-mover-arriba-sel" class="icono-btn" type="button" title="Mover seleccionados arriba" data-i18n-title="mover_sel_arriba">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M12 19V5M5 12l7-7 7 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button id="btn-mover-abajo-sel" class="icono-btn" type="button" title="Mover seleccionados abajo" data-i18n-title="mover_sel_abajo">
+            <svg viewBox="0 0 24 24" fill="none"><path d="M12 5v14M5 12l7 7 7-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button id="btn-cancelar-seleccion" class="btn-texto" type="button" data-i18n="cancelar">Cancelar</button>
+        </div>
+      </div>
+
+      <ul id="lista-slides" class="lista-slides"></ul>
+
+      <div class="acciones-slides">
+        <button id="btn-agregar-slide" class="btn btn-secundario" type="button">
+          <span class="btn-icono">+</span> <span data-i18n="btn_agregar_slide">Agregar slide</span>
+        </button>
+        <button id="btn-agregar-video-galeria" class="btn btn-secundario" type="button">
+          <span class="btn-icono">+</span> <span data-i18n="btn_agregar_video_galeria">Agregar video de galería</span>
+        </button>
+        <button id="btn-agregar-cierre" class="btn btn-fantasma" type="button" disabled>
+          <span class="btn-icono">+</span> <span data-i18n="btn_agregar_cierre">Agregar foto de cierre</span>
+        </button>
+      </div>
+      <label class="cierre-fijo-switch">
+        <input id="check-cierre-fijo" type="checkbox" checked>
+        <span class="switch-slider" aria-hidden="true"></span>
+        <span class="switch-texto" data-i18n="cierre_fijo_switch">Default Ending</span>
+      </label>
+      <input id="input-slide" type="file" accept="image/*,video/*" multiple hidden>
+      <input id="input-cierre" type="file" accept="image/*" hidden>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <h2 data-i18n="panel_audio_titulo">Audio</h2>
+      </div>
+      <div class="musica-selector">
+        <div id="musica-info" class="musica-info musica-vacia">
+          <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M9 18V5l11-2v13" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="6" cy="18" r="3" stroke="currentColor" stroke-width="1.4"/>
+            <circle cx="17" cy="16" r="3" stroke="currentColor" stroke-width="1.4"/>
+          </svg>
+          <span data-i18n="musica_vacia">Sin audio seleccionado</span>
+          <button id="btn-quitar-musica" class="icono-btn peligro" type="button" title="Quitar audio" data-i18n-title="quitar_audio" hidden>
+            <svg viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+        <div class="musica-botones">
+          <button id="btn-agregar-musica" class="btn btn-secundario" type="button" data-i18n="btn_subir_archivo">Subir archivo</button>
+          <button id="btn-abrir-galeria" class="btn btn-secundario" type="button" data-i18n="btn_agregar_audio_galeria">Agregar audio de galería</button>
+        </div>
+      </div>
+      <div id="musica-opciones" class="musica-opciones" hidden>
+        <label for="input-musica-offset" data-i18n="musica_offset_label">Inicio del audio</label>
+        <input id="input-musica-offset" type="number" min="0" step="0.5" value="0">
+        <span class="unidad">s</span>
+      </div>
+      <input id="input-musica" type="file" accept=".mp3,.wav,audio/mpeg,audio/wav" hidden>
+    </section>
+
+    <section class="panel panel-generar">
+      <div id="duracion-estimada" class="duracion-estimada"></div>
+      <div class="calidad-selector">
+        <label for="select-calidad" data-i18n="calidad_label">Calidad</label>
+        <select id="select-calidad">
+          <option value="baja" data-i18n="calidad_baja">Baja (más rápido)</option>
+          <option value="media" data-i18n="calidad_media">Media</option>
+          <option value="alta" selected data-i18n="calidad_alta">Alta (más lento)</option>
+        </select>
+      </div>
+      <button id="btn-generar" class="btn btn-primario" type="button" disabled>
+        <span class="btn-generar-texto" data-i18n="btn_generar">Generar video</span>
+      </button>
+      <button id="btn-cancelar-generacion" class="btn btn-fantasma" type="button" data-i18n="btn_cancelar_generacion" hidden>Cancelar generación</button>
+      <div id="estado" class="estado" hidden>
+        <span class="spinner" aria-hidden="true"></span>
+        <span id="estado-texto">Generando video…</span>
+      </div>
+      <div id="resultado" class="resultado" hidden></div>
+    </section>
+  </main>
+
+  <div id="modal-galeria-audio" class="modal-overlay" hidden>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 data-i18n="modal_galeria_audio_titulo">Audio de la galería</h3>
+        <button id="btn-cerrar-galeria-audio" class="icono-btn" type="button" title="Cerrar" data-i18n-title="cerrar">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <ul id="galeria-audio" class="galeria-audio"></ul>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-galeria-video" class="modal-overlay" hidden>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 data-i18n="modal_galeria_video_titulo">Video de la galería</h3>
+        <button id="btn-cerrar-galeria-video" class="icono-btn" type="button" title="Cerrar" data-i18n-title="cerrar">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <ul id="galeria-video" class="galeria-video"></ul>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-opciones" class="modal-overlay" hidden>
+    <div class="modal-dialog modal-dialog-chica">
+      <div class="modal-header">
+        <h3 data-i18n="opciones">Opciones</h3>
+        <button id="btn-cerrar-opciones" class="icono-btn" type="button" title="Cerrar" data-i18n-title="cerrar">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <label class="opciones-campo">
+          <span data-i18n="puerto_label">Puerto de escucha</span>
+          <input id="input-puerto" type="number" min="1" max="65535" step="1">
+        </label>
+        <p class="opciones-ayuda" data-i18n="puerto_ayuda">Reiniciá la app para que tome efecto.</p>
+        <button id="btn-guardar-opciones" class="btn btn-secundario" type="button" data-i18n="guardar">Guardar</button>
+        <p id="opciones-mensaje" class="opciones-mensaje" hidden></p>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/app.js"></script>
+</body>
+</html>

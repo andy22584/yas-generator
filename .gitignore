@@ -1,0 +1,28 @@
+# Entorno virtual y cache de Python
+venv/
+__pycache__/
+*.pyc
+
+# Configuración local (puerto/idioma/tema) -- cada instalación tiene la
+# suya, se autogenera con defaults la primera vez que corre app.py.
+config.json
+
+# Trabajo en curso de una generación (se borra solo al terminar, pero por
+# las dudas si queda algo de una corrida fallida para debug).
+uploads/*
+!uploads/.gitkeep
+
+# Videos generados
+output/*
+!output/.gitkeep
+
+# Contenido personal del usuario (tu música, tus videos, tu logo, tu
+# imagen de cierre) -- no es parte de la herramienta, no se publica.
+audio/*
+!audio/.gitkeep
+videos/*
+!videos/.gitkeep
+default_ending/*
+!default_ending/.gitkeep
+assets/*
+!assets/.gitkeep
