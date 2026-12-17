@@ -27,10 +27,6 @@ FPS = 30
 DURACION_CIERRE = 3.0
 DURACION_TRANSICION_CIRCLEOPEN = 0.9
 
-# Fade in desde negro del primer slide -- fijo, no configurable desde la
-# UI (igual que el cierre, pero al revés: la apertura siempre es la misma).
-DURACION_FADE_INICIAL = 0.5
-
 # Zoom suave en los slides normales (mas sutil que el del cierre, que ya
 # es mas marcado por diseño -- ver zoompan del cierre mas abajo).
 ZOOM_INCREMENTO_SLIDE = 0.0008
@@ -61,10 +57,71 @@ TRANSICIONES_VALIDAS = {
     "pixelize": "pixelize",
 }
 
-_NORMALIZAR = (
-    f"scale={ANCHO}:{ALTO}:force_original_aspect_ratio=decrease,"
-    f"pad={ANCHO}:{ALTO}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1"
-)
+# Interpolacion entre "fit" (como siempre: se ve el cuadro entero, puede
+# dejar franjas negras arriba/abajo o a los costados) y "fill" (cero
+# franjas, recorta lo que sobre en el eje mas largo) -- 0.0 = fit puro
+# (nivel "none"), 1.0 = fill puro ("3x"). "1x"/"2x" son pasos intermedios
+# en tercios de ese camino. Pedido del dueño: sus timelapses en 1920x1080
+# quedaban con franjas grandes arriba/abajo al entrar en el cuadro 9:16.
+ZOOM_NIVELES_FRACCION = {"none": 0.0, "1x": 1 / 3, "2x": 2 / 3, "3x": 1.0}
+
+
+def _normalizar(nivel_zoom: str = "none") -> str:
+    """Fragmento de filtro que lleva cualquier frame de entrada a
+    exactamente ANCHOxALTO -- primer paso en los 4 lugares donde se arma
+    un stream de video (slide normal con/sin Ken Burns, video con/sin Ken
+    Burns) y en el cierre.
+
+    nivel_zoom="none" (default): idéntico byte a byte al _NORMALIZAR fijo
+    de siempre (scale decrease + pad) -- cero cambio de comportamiento
+    para quien no toca el control nuevo.
+
+    nivel_zoom="1x"/"2x"/"3x": en vez de "decrease" (fija la escala en el
+    minimo de los dos ejes, dejando franjas si el aspect ratio de origen
+    no es 9:16), se calcula una escala intermedia entre esa ("fit") y la
+    maxima de los dos ejes ("fill", cero franjas) usando iw/ih -- expresiones
+    de FFmpeg resueltas en tiempo de ejecucion contra el ancho/alto real de
+    cada clip, no un numero fijo. Como a niveles bajos un eje puede seguir
+    quedando mas chico que el cuadro, el pad de abajo primero garantiza "al
+    menos ANCHOxALTO" en los dos ejes antes del crop final al tamaño exacto.
+    """
+    t = ZOOM_NIVELES_FRACCION.get(nivel_zoom, 0.0)
+    if t <= 0.0:
+        return (
+            f"scale={ANCHO}:{ALTO}:force_original_aspect_ratio=decrease,"
+            f"pad={ANCHO}:{ALTO}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1"
+        )
+    escala = (
+        f"(min({ANCHO}/iw\\,{ALTO}/ih)"
+        f"+{t}*(max({ANCHO}/iw\\,{ALTO}/ih)-min({ANCHO}/iw\\,{ALTO}/ih)))"
+    )
+    # "2*trunc(.../2)" fuerza el ancho resultante a ser siempre par --
+    # confirmado con un render real que, sin esto, un ancho impar (p.ej.
+    # 2635px) hace que el "pad" de abajo lo redondee hacia abajo para
+    # mantener yuv420p, quedando MAS CHICO que la entrada y tirando
+    # "Padded dimensions cannot be smaller than input dimensions". h=-2
+    # (en vez de -1) fuerza lo mismo del lado de la altura derivada.
+    return (
+        f"scale=w='2*trunc(iw*{escala}/2)':h=-2,"
+        f"pad=w='max(iw\\,{ANCHO})':h='max(ih\\,{ALTO})':x='(ow-iw)/2':y='(oh-ih)/2':color=black,"
+        f"crop={ANCHO}:{ALTO},setsar=1"
+    )
+
+
+def _tpad_congelado(freeze_extra: float) -> str:
+    """Fragmento de filtro (con coma inicial, o vacio) que congela el
+    ultimo cuadro del clip durante freeze_extra segundos extra.
+
+    Se usa cuando un video no tiene suficiente metraje real para cubrir
+    duracion*velocidad sin repetirse (ver app.py, calculo de
+    "freeze_extra") -- en vez de que el input vuelva a loopear el clip
+    entero una segunda vez (bug reportado: "puso 2 veces el video en
+    2x"), se pide solo el metraje real una vez y se completa el resto de
+    la duracion de la slide congelando el ultimo cuadro.
+    """
+    if freeze_extra <= 0:
+        return ""
+    return f",tpad=stop_mode=clone:stop_duration={freeze_extra:.3f}"
 
 
 def _duracion_transicion(clave_transicion: str, dur_a: float, dur_b: float) -> float:
@@ -81,17 +138,22 @@ def construir_filtro(
     musica_offset: float = 0.0,
 ) -> tuple[str, float]:
     """slides: lista de {"duracion": float, "transicion": str, "audio_original":
-    bool, "es_video": bool, "musica_volumen_original": float}. El campo
-    "transicion" del primer slide se ignora (no hay slide anterior con el
-    que mezclarse). "audio_original" solo tiene sentido en un slide que sea
-    un video real (el caller es responsable de no pasarlo en True para una
-    imagen, acá no se valida el tipo de archivo) -- cuando es True, el
-    audio propio de ese tramo de video se escucha en vez de la música
-    durante su ventana de tiempo. "musica_volumen_original" (0.0-1.0, default
-    0.0 = silencio total) controla cuánta música de fondo queda sonando por
-    debajo del audio original en esa ventana. "es_video" determina la rama
-    del Ken Burns (ver el loop mas abajo). "musica_offset" (segundos, default
-    0.0) corre el punto de arranque de la pista de música -- el stream de
+    bool, "es_video": bool, "musica_volumen_original": float, "velocidad":
+    float}. El campo "transicion" del primer slide se ignora (no hay slide
+    anterior con el que mezclarse). "audio_original" solo tiene sentido en
+    un slide que sea un video real (el caller es responsable de no pasarlo
+    en True para una imagen, acá no se valida el tipo de archivo) -- cuando
+    es True, el audio propio de ese tramo de video se escucha en vez de la
+    música durante su ventana de tiempo. "musica_volumen_original" (0.0-1.0,
+    default 0.0 = silencio total) controla cuánta música de fondo queda
+    sonando por debajo del audio original en esa ventana. "es_video"
+    determina la rama del Ken Burns (ver el loop mas abajo). "velocidad"
+    (default 1.0, solo tiene efecto en un slide con "es_video") acelera la
+    reproducción del clip -- el caller debe haber pedido "duracion *
+    velocidad" segundos de fuente cruda via "-t" para que, una vez
+    comprimida esa ventana a "duracion" segundos acá adentro, el resultado
+    dure exactamente lo pedido. "musica_offset" (segundos, default 0.0)
+    corre el punto de arranque de la pista de música -- el stream de
     entrada ya llega en loop infinito, así que un offset mayor al largo real
     del archivo simplemente seguir después de la primera vuelta.
     Devuelve (texto_filter_complex, duracion_total_seg).
@@ -104,22 +166,51 @@ def construir_filtro(
     offsets_inicio = [0.0] * n
 
     for i, slide in enumerate(slides):
-        # settb explicito evita el "timebase do not match" de xfade mas
-        # abajo. El fade inicial (fijo, no configurable) solo va en el
-        # primer slide, cualquiera sea su tipo.
-        fade_inicial = f",fade=t=in:st=0:d={DURACION_FADE_INICIAL}" if i == 0 else ""
-
-        if slide.get("es_video"):
+        # settb explicito evita el "timebase do not match" de xfade mas abajo.
+        if slide.get("sin_zoom"):
+            # Sin Ken Burns: ni zoompan ni el sobre-escalado previo (solo
+            # existia para evitar el jitter de zoompan). En un video evita
+            # el recorte de hasta ~7.5% por lado que el zoom-in le comia a
+            # los bordes que ya llegaban justos al cuadro (ver pregunta del
+            # dueño sobre el timelapse de la Snapmaker U1).
+            if slide.get("es_video"):
+                velocidad = slide.get("velocidad", 1.0)
+                tpad = _tpad_congelado(slide.get("freeze_extra", 0.0))
+                lineas.append(
+                    f"[{i}:v]{_normalizar(slide.get('nivel_zoom', 'none'))},"
+                    f"setpts=PTS/{velocidad},fps={FPS}{tpad},format=yuv420p,settb=1/{FPS}[v{i}]"
+                )
+            else:
+                cuadros = round(slide["duracion"] * FPS)
+                lineas.append(
+                    f"[{i}:v]{_normalizar(slide.get('nivel_zoom', 'none'))},fps={FPS},trim=end_frame={cuadros},"
+                    f"setpts=PTS-STARTPTS,format=yuv420p,settb=1/{FPS}[v{i}]"
+                )
+        elif slide.get("es_video"):
             # Un video ya trae sus propios frames distintos cuadro a
-            # cuadro (-stream_loop -1 -t <duracion> en el input) -- d=1
-            # hace que zoompan reciba un frame real de entrada por cada
-            # frame de salida y zoomee sobre el contenido que cambia solo,
-            # sin congelarlo en el primer cuadro.
+            # cuadro (-stream_loop -1 -t <duracion*velocidad> en el input)
+            # -- d=1 hace que zoompan reciba un frame real de entrada por
+            # cada frame de salida y zoomee sobre el contenido que cambia
+            # solo, sin congelarlo en el primer cuadro. OJO: el "fps" que
+            # recibe zoompan es solo metadata de salida -- zoompan con d=1
+            # pasa cuadros 1 a 1 sin re-muestrear por PTS, asi que un
+            # setpts solo (sin un filtro "fps" de verdad antes) no acelera
+            # nada: zoompan igual emite un cuadro de salida por cada cuadro
+            # de entrada que haya, sea cual sea su timestamp (confirmado
+            # con un render real: duracion resultante = duracion*velocidad,
+            # el doble de lo esperado a 2x). Por eso el filtro "fps={FPS}"
+            # real va ANTES del zoompan: descarta/duplica cuadros segun la
+            # linea de tiempo ya comprimida por setpts, dejando ya la
+            # cantidad correcta de cuadros (duracion*FPS) para que zoompan
+            # los pase 1 a 1 sin alterar la duracion.
+            velocidad = slide.get("velocidad", 1.0)
+            tpad = _tpad_congelado(slide.get("freeze_extra", 0.0))
             lineas.append(
-                f"[{i}:v]{_NORMALIZAR},scale={ANCHO*2}:{ALTO*2},"
+                f"[{i}:v]{_normalizar(slide.get('nivel_zoom', 'none'))},"
+                f"setpts=PTS/{velocidad},fps={FPS}{tpad},scale={ANCHO*2}:{ALTO*2},"
                 f"zoompan=z='min(zoom+{ZOOM_INCREMENTO_SLIDE},{ZOOM_MAXIMO_SLIDE})':d=1:"
                 f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={ANCHO}x{ALTO}:fps={FPS}"
-                f"{fade_inicial},format=yuv420p,settb=1/{FPS}[v{i}]"
+                f",format=yuv420p,settb=1/{FPS}[v{i}]"
             )
         else:
             # Una imagen es un solo frame real -- "d" en zoompan es la
@@ -132,11 +223,11 @@ def construir_filtro(
             # zoompan siempre tenga de donde arrancar su propio ciclo.
             cuadros = round(slide["duracion"] * FPS)
             lineas.append(
-                f"[{i}:v]{_NORMALIZAR},scale={ANCHO*2}:{ALTO*2},"
+                f"[{i}:v]{_normalizar(slide.get('nivel_zoom', 'none'))},scale={ANCHO*2}:{ALTO*2},"
                 f"zoompan=z='min(zoom+{ZOOM_INCREMENTO_SLIDE},{ZOOM_MAXIMO_SLIDE})':d={cuadros}:"
                 f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={ANCHO}x{ALTO}:fps={FPS},"
                 f"trim=end_frame={cuadros},setpts=PTS-STARTPTS"
-                f"{fade_inicial},format=yuv420p,settb=1/{FPS}[v{i}]"
+                f",format=yuv420p,settb=1/{FPS}[v{i}]"
             )
 
     if n == 1:
@@ -179,7 +270,7 @@ def construir_filtro(
     cuadros_cierre = round(DURACION_CIERRE * FPS)
 
     lineas.append(
-        f"[{idx_cierre}:v]{_NORMALIZAR},scale={ANCHO*2}:{ALTO*2},"
+        f"[{idx_cierre}:v]{_normalizar('none')},scale={ANCHO*2}:{ALTO*2},"
         f"zoompan=z='min(zoom+0.0015,1.3)':d={cuadros_cierre}:"
         f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={ANCHO}x{ALTO}:fps={FPS},"
         f"trim=end_frame={cuadros_cierre},setpts=PTS-STARTPTS,"
@@ -240,12 +331,20 @@ def _agregar_audio(
     etiqueta_actual = etiqueta_base
     for pos, i in enumerate(indices_audio_original):
         duracion_i = slides[i]["duracion"]
+        velocidad_i = slides[i].get("velocidad", 1.0)
         inicio_i = offsets_inicio[i]
         fin_i = inicio_i + duracion_i
         fin_fade = max(duracion_i - _FADE_AUDIO_ORIGINAL, 0.0)
         delay_ms = round(inicio_i * 1000)
+        # atempo antes del atrim: el audio crudo de [i:a] llega con el
+        # mismo "-t" que se le pidio al video de ese input en app.py
+        # (duracion*velocidad, o menos si el clip no alcanzaba -- ver
+        # "freeze_extra"/tpad mas arriba) -- atempo lo comprime por
+        # velocidad y el atrim de abajo listo corta (o, si quedo corto
+        # por un freeze, simplemente toma todo lo que hay) a "duracion"
+        # segundos para que quede sincronizado con el video.
         lineas_audio.append(
-            f"[{i}:a]atrim=0:{duracion_i:.3f},asetpts=PTS-STARTPTS,"
+            f"[{i}:a]atempo={velocidad_i},atrim=0:{duracion_i:.3f},asetpts=PTS-STARTPTS,"
             f"afade=t=in:st=0:d={_FADE_AUDIO_ORIGINAL},afade=t=out:st={fin_fade:.3f}:d={_FADE_AUDIO_ORIGINAL},"
             f"adelay=delays={delay_ms}|{delay_ms}[aorig{i}]"
         )
@@ -284,6 +383,17 @@ if __name__ == "__main__":
             {"duracion": 3.0, "transicion": "corte"},
         ],
         hay_cierre=True,
+    )
+    print(filtro)
+    print(f"Duracion total esperada: {dur}s")
+
+    print("\n=== Video con zoom 2x y freeze_extra (clip corto a 2x) ===")
+    filtro, dur = construir_filtro(
+        [{
+            "duracion": 4.0, "transicion": "fade", "es_video": True,
+            "velocidad": 2.0, "nivel_zoom": "2x", "freeze_extra": 1.2,
+        }],
+        hay_cierre=False,
     )
     print(filtro)
     print(f"Duracion total esperada: {dur}s")

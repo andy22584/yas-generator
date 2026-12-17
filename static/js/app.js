@@ -84,6 +84,21 @@ const TRANSICIONES = [
 ];
 const TRANSICION_DEFAULT = "fade";
 
+// Mismos valores que VELOCIDADES_VALIDAS en app.py (server) -- solo tiene
+// efecto en slides de video (ver esVideoSlide mas abajo).
+const VELOCIDADES = [1.0, 1.5, 1.75, 2.0];
+
+// Mismas claves que ZOOM_NIVELES_VALIDOS en app.py (server) -- a diferencia
+// de "velocidad", aplica a imagenes y videos por igual (ver render() mas
+// abajo, no esta adentro del if esVideoSlide).
+const ZOOM_NIVELES = [
+  { valor: "none", clave: "zoom_nivel_none" },
+  { valor: "1x", clave: "zoom_nivel_1x" },
+  { valor: "2x", clave: "zoom_nivel_2x" },
+  { valor: "3x", clave: "zoom_nivel_3x" },
+];
+const ZOOM_NIVEL_DEFAULT = "none";
+
 // Mismas constantes que ffmpeg_builder.py -- se duplican acá solo para
 // mostrar una duración ESTIMADA antes de generar (la real la devuelve el
 // servidor al terminar). Si se cambia un valor allá, hay que repetirlo acá.
@@ -256,14 +271,17 @@ inputSlide.addEventListener("change", () => {
     a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" })
   );
   for (const file of archivos) {
-    slides.push({
+    const slide = {
       id: crypto.randomUUID(),
       file,
       duracion: 3,
       transicion: TRANSICION_DEFAULT,
       audioOriginal: false,
       musicaVolumenOriginal: 0,
-    });
+      sinZoom: false,
+    };
+    slides.push(slide);
+    if (esVideoFile(file)) precargarDuracionVideo(slide);
   }
   inputSlide.value = "";
   render();
@@ -435,7 +453,7 @@ function renderGaleriaVideo() {
     usar.textContent = t("usar");
     usar.addEventListener("click", () => {
       video.pause();
-      slides.push({
+      const slide = {
         id: crypto.randomUUID(),
         file: null,
         galeriaNombre: nombre,
@@ -444,7 +462,10 @@ function renderGaleriaVideo() {
         transicion: TRANSICION_DEFAULT,
         audioOriginal: false,
         musicaVolumenOriginal: 0,
-      });
+        sinZoom: false,
+      };
+      slides.push(slide);
+      precargarDuracionVideo(slide);
       modalGaleriaVideo.hidden = true;
       detenerPreviewsVideo();
       render();
@@ -539,6 +560,38 @@ function esVideoFile(file) {
 // chequeo "slide.file ? ... : ..." en cada lugar del render.
 function esVideoSlide(slide) {
   return slide.file ? esVideoFile(slide.file) : !!slide.esVideo;
+}
+
+// Límite mínimo de las duraciones que acepta /generar (ver DURACION_MAXIMA
+// en app.py) -- duplicado a propósito, no hay build step que comparta
+// constantes entre backend y frontend.
+const DURACION_MAXIMA_SLIDE = 30;
+
+// Detecta la duración real del video (vía /duracion-video, que corre
+// ffprobe del lado del servidor) y precarga el campo "duración" del
+// slide con ese valor en vez del default de 3s -- así no se termina
+// recortando el clip sin querer si el usuario se olvida de ajustarlo a
+// mano (ver pregunta del dueño sobre el timelapse de la Snapmaker U1).
+async function precargarDuracionVideo(slide) {
+  const fd = new FormData();
+  if (slide.file) {
+    fd.append("video", slide.file);
+  } else if (slide.galeriaNombre) {
+    fd.append("galeria", slide.galeriaNombre);
+  } else {
+    return;
+  }
+  try {
+    const resp = await fetch("/duracion-video", { method: "POST", body: fd });
+    const datos = await resp.json();
+    if (datos.error) return;
+    slide.duracion = Math.min(datos.duracion, DURACION_MAXIMA_SLIDE);
+  } catch (err) {
+    // Si falla queda el default de 3s -- no bloquea nada, el usuario
+    // puede seguir ajustando la duración a mano.
+    return;
+  }
+  render();
 }
 
 function nombreSlide(slide) {
@@ -659,6 +712,20 @@ function render() {
         mezclaWrap.appendChild(unidad);
         controles.appendChild(mezclaWrap);
       }
+
+      const selectVelocidad = document.createElement("select");
+      selectVelocidad.title = t("velocidad_tooltip");
+      VELOCIDADES.forEach((valor) => {
+        const opt = document.createElement("option");
+        opt.value = String(valor);
+        opt.textContent = `${valor}x`;
+        if (valor === (slide.velocidad ?? 1.0)) opt.selected = true;
+        selectVelocidad.appendChild(opt);
+      });
+      selectVelocidad.addEventListener("change", () => {
+        slide.velocidad = parseFloat(selectVelocidad.value) || 1.0;
+      });
+      controles.appendChild(selectVelocidad);
     }
 
     if (indice > 0) {
@@ -700,6 +767,36 @@ function render() {
     duracionWrap.appendChild(duracion);
     duracionWrap.appendChild(unidad);
     controles.appendChild(duracionWrap);
+
+    const sinZoomToggle = document.createElement("label");
+    sinZoomToggle.className = "sin-zoom-toggle";
+    const sinZoomCheckbox = document.createElement("input");
+    sinZoomCheckbox.type = "checkbox";
+    sinZoomCheckbox.checked = !!slide.sinZoom;
+    sinZoomCheckbox.addEventListener("change", () => {
+      slide.sinZoom = sinZoomCheckbox.checked;
+    });
+    sinZoomToggle.appendChild(sinZoomCheckbox);
+    sinZoomToggle.appendChild(document.createTextNode(t("sin_zoom")));
+    sinZoomToggle.title = t("sin_zoom_tooltip");
+    controles.appendChild(sinZoomToggle);
+
+    // A diferencia de "velocidad" (solo video), el zoom para achicar
+    // franjas negras tiene sentido en imagenes y videos por igual -- por
+    // eso va afuera del "if (esVideoSlide(slide))" de mas arriba.
+    const selectZoom = document.createElement("select");
+    selectZoom.title = t("zoom_nivel_tooltip");
+    ZOOM_NIVELES.forEach((opcion) => {
+      const opt = document.createElement("option");
+      opt.value = opcion.valor;
+      opt.textContent = t(opcion.clave);
+      if (opcion.valor === (slide.nivelZoom ?? ZOOM_NIVEL_DEFAULT)) opt.selected = true;
+      selectZoom.appendChild(opt);
+    });
+    selectZoom.addEventListener("change", () => {
+      slide.nivelZoom = selectZoom.value;
+    });
+    controles.appendChild(selectZoom);
 
     const subir = document.createElement("button");
     subir.type = "button";
@@ -871,6 +968,9 @@ btnGenerar.addEventListener("click", async () => {
     fd.append("transiciones", slide.transicion);
     fd.append("audio_original", slide.audioOriginal ? "1" : "0");
     fd.append("musica_volumen_original", String(slide.musicaVolumenOriginal ?? 0));
+    fd.append("sin_zoom", slide.sinZoom ? "1" : "0");
+    fd.append("velocidades", String(slide.velocidad ?? 1.0));
+    fd.append("zoom_nivel", slide.nivelZoom ?? ZOOM_NIVEL_DEFAULT);
   });
   if (checkCierreFijo.checked) {
     fd.append("cierre_fijo", "1");

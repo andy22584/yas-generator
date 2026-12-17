@@ -70,6 +70,17 @@ EXTENSIONES_AUDIO_VALIDAS = (".mp3", ".wav")
 DURACION_MINIMA = 0.2
 DURACION_MAXIMA = 30.0
 
+# Solo tiene efecto en un slide que sea video real (ver _es_video) -- acelera
+# la reproducción del clip, como la velocidad de reproducción de YouTube.
+VELOCIDADES_VALIDAS = (1.0, 1.5, 1.75, 2.0)
+VELOCIDAD_DEFAULT = 1.0
+
+# Nivel de "zoom" para achicar las franjas negras de un slide que no es
+# 9:16 (ver ffmpeg_builder.ZOOM_NIVELES_FRACCION) -- aplica a imagenes y
+# videos por igual.
+ZOOM_NIVELES_VALIDOS = ("none", "1x", "2x", "3x")
+ZOOM_NIVEL_DEFAULT = "none"
+
 # "preset" de libx264 es velocidad de encoding, no resolución -- mas lento
 # comprime mejor a igual CRF. CRF mas bajo = mejor calidad/mas pesado.
 CALIDADES = {
@@ -254,6 +265,54 @@ def videos(nombre):
     return send_from_directory(VIDEOS_DIR, nombre)
 
 
+def _duracion_real_video(ruta):
+    """Duración real en segundos de un archivo de video vía ffprobe, o
+    None si no se pudo leer (archivo corrupto, ffprobe no está en el
+    PATH, timeout, etc.) -- el caller decide el fallback en cada caso.
+    """
+    try:
+        resultado = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+             "-of", "default=noprint_wrappers=1:nokey=1", str(ruta)],
+            capture_output=True, text=True, timeout=15,
+        )
+        return float(resultado.stdout.strip())
+    except (subprocess.TimeoutExpired, FileNotFoundError, ValueError):
+        return None
+
+
+@app.route("/duracion-video", methods=["POST"])
+def duracion_video():
+    # Detecta la duración real de un video (recién subido o de la galería)
+    # vía ffprobe, para precargar el campo "duración" del slide en vez de
+    # dejarlo en el default de 3s -- así no se termina recortando el clip
+    # sin querer con "-t" en /generar (ver armado de args más abajo).
+    archivo = request.files.get("video")
+    galeria_nombre = request.form.get("galeria", "").strip()
+
+    ruta = None
+    temporal = None
+    if archivo:
+        temporal = UPLOADS_DIR / f"_duracion_{uuid.uuid4()}{Path(archivo.filename).suffix.lower()}"
+        archivo.save(temporal)
+        ruta = temporal
+    elif galeria_nombre:
+        ruta = _buscar_video_galeria(galeria_nombre)
+
+    if ruta is None:
+        return jsonify({"error": True, "mensaje": "No se encontró el video."}), 400
+
+    try:
+        duracion = _duracion_real_video(ruta)
+    finally:
+        if temporal is not None:
+            temporal.unlink(missing_ok=True)
+
+    if duracion is None:
+        return jsonify({"error": True, "mensaje": "No se pudo leer la duración del video."}), 400
+    return jsonify({"error": False, "duracion": round(duracion, 1)})
+
+
 def _ejecutar_ffmpeg_en_segundo_plano(job_id, args, job_dir, ruta_salida_temporal, nombre_salida, duracion_total):
     job = JOBS[job_id]
     try:
@@ -326,6 +385,9 @@ def generar():
     duraciones_crudas = request.form.getlist("duraciones")
     transiciones_crudas = request.form.getlist("transiciones")
     audio_original_crudos = request.form.getlist("audio_original")
+    sin_zoom_crudos = request.form.getlist("sin_zoom")
+    velocidades_crudas = request.form.getlist("velocidades")
+    zoom_nivel_crudos = request.form.getlist("zoom_nivel")
     archivo_cierre = request.files.get("cierre")
     archivo_musica = request.files.get("musica")
     musica_galeria_nombre = request.form.get("musica_galeria", "").strip()
@@ -372,6 +434,21 @@ def generar():
         # slides son del tipo "archivo" de toda la vida.
         slides_tipo_crudos = ["archivo"] * len(duraciones_crudas)
 
+    if not sin_zoom_crudos:
+        # Compatibilidad con un form viejo que no manda sin_zoom -- el Ken
+        # Burns queda prendido como siempre (comportamiento previo).
+        sin_zoom_crudos = ["0"] * len(duraciones_crudas)
+
+    if not velocidades_crudas:
+        # Compatibilidad con un form viejo que no manda velocidades -- todos
+        # los clips quedan a velocidad normal (comportamiento previo).
+        velocidades_crudas = [str(VELOCIDAD_DEFAULT)] * len(duraciones_crudas)
+
+    if not zoom_nivel_crudos:
+        # Compatibilidad con un form viejo que no manda zoom_nivel -- todos
+        # los slides quedan con el "fit" de siempre (comportamiento previo).
+        zoom_nivel_crudos = [ZOOM_NIVEL_DEFAULT] * len(duraciones_crudas)
+
     if not duraciones_crudas:
         return jsonify({"error": True, "mensaje": "Subí al menos un slide."}), 400
     if len(slides_tipo_crudos) != len(duraciones_crudas):
@@ -380,6 +457,12 @@ def generar():
         return jsonify({"error": True, "mensaje": "La cantidad de slides y de transiciones no coincide."}), 400
     if len(slides_tipo_crudos) != len(audio_original_crudos):
         return jsonify({"error": True, "mensaje": "La cantidad de slides y de audio_original no coincide."}), 400
+    if len(slides_tipo_crudos) != len(sin_zoom_crudos):
+        return jsonify({"error": True, "mensaje": "La cantidad de slides y de sin_zoom no coincide."}), 400
+    if len(slides_tipo_crudos) != len(velocidades_crudas):
+        return jsonify({"error": True, "mensaje": "La cantidad de slides y de velocidades no coincide."}), 400
+    if len(slides_tipo_crudos) != len(zoom_nivel_crudos):
+        return jsonify({"error": True, "mensaje": "La cantidad de slides y de zoom_nivel no coincide."}), 400
     if musica_volumen_crudos and len(musica_volumen_crudos) != len(slides_tipo_crudos):
         return jsonify({"error": True, "mensaje": "La cantidad de slides y de musica_volumen_original no coincide."}), 400
     for tipo in slides_tipo_crudos:
@@ -420,6 +503,19 @@ def generar():
             return jsonify({"error": True, "mensaje": f"La duración {duracion}s está fuera de rango ({DURACION_MINIMA}-{DURACION_MAXIMA}s)."}), 400
         duraciones.append(duracion)
 
+    # Mismo criterio que las transiciones: valor va embebido en un f-string
+    # de "-filter_complex" (setpts=PTS/{velocidad}), así que se valida
+    # contra una lista blanca antes de usarlo.
+    velocidades = []
+    for valor in velocidades_crudas:
+        try:
+            velocidad = float(valor)
+        except ValueError:
+            return jsonify({"error": True, "mensaje": f"Velocidad inválida: {valor!r}."}), 400
+        if velocidad not in VELOCIDADES_VALIDAS:
+            return jsonify({"error": True, "mensaje": f"Velocidad no soportada: {velocidad!r}"}), 400
+        velocidades.append(velocidad)
+
     # Validar contra la lista blanca de ffmpeg_builder -- el valor viaja
     # directo a un argumento de "-filter_complex" (sin shell de por
     # medio, pero igual embebido en un f-string), asi que un valor
@@ -427,6 +523,11 @@ def generar():
     for valor in transiciones_crudas:
         if valor not in TRANSICIONES_VALIDAS:
             return jsonify({"error": True, "mensaje": f"Transición no soportada: {valor!r}"}), 400
+
+    # Mismo criterio: viaja directo a un argumento de "-filter_complex".
+    for valor in zoom_nivel_crudos:
+        if valor not in ZOOM_NIVELES_VALIDOS:
+            return jsonify({"error": True, "mensaje": f"Nivel de zoom no soportado: {valor!r}"}), 400
 
     for archivo in archivos_slides:
         if not _extension_valida(archivo.filename, EXTENSIONES_SLIDE_VALIDAS):
@@ -475,6 +576,54 @@ def generar():
 
     hay_cierre = ruta_cierre is not None
     hay_musica = ruta_musica is not None
+
+    # Cuanto "-t" pedirle a cada video de entrada, y si hace falta
+    # "-stream_loop" para cubrirlo -- se decide ACA (antes de armar el
+    # filtro) porque, cuando el clip se queda corto, hace falta avisarle
+    # a ffmpeg_builder.py cuanto "freeze_extra" congelar en el filtro en
+    # vez de dejar que el input lo repita entero una segunda vez (bug
+    # reportado: a velocidad 2x, un clip ya recortado a la duracion de la
+    # slide se repetia completo dos veces en vez de reproducirse una sola
+    # vez mas rapido). Antes se pedia siempre "duracion*velocidad" con
+    # loop infinito, lo cual, con el workflow real del dueño (duracion ya
+    # precargada igual a la duracion real del clip via /duracion-video),
+    # fuerza casi siempre ese loop a repetir el clip entero.
+    raws_a_pedir = []
+    loops_necesarios = []
+    freezes_extra = []
+    for ruta, duracion, velocidad in zip(rutas_slides, duraciones, velocidades):
+        if not _es_video(ruta.name):
+            raws_a_pedir.append(None)
+            loops_necesarios.append(False)
+            freezes_extra.append(0.0)
+            continue
+        raw_necesario = duracion * velocidad
+        if velocidad == 1.0:
+            # Comportamiento historico sin cambios: loopear para estirar
+            # un clip mas corto que la duracion asignada es la red de
+            # seguridad de siempre, no hace falta ffprobe.
+            raws_a_pedir.append(raw_necesario)
+            loops_necesarios.append(True)
+            freezes_extra.append(0.0)
+            continue
+        duracion_real = _duracion_real_video(ruta)
+        if duracion_real is None or duracion_real >= raw_necesario:
+            # Hay (o no se pudo confirmar, y se asume que si) suficiente
+            # contenido real -- no hace falta loopear, se evita cualquier
+            # repeticion visible del clip.
+            raws_a_pedir.append(raw_necesario)
+            loops_necesarios.append(False)
+            freezes_extra.append(0.0)
+        else:
+            # El clip no alcanza para llenar "duracion*velocidad" sin
+            # repetirse -- se pide solo lo que tiene de verdad (una sola
+            # pasada, sin loop) y se completa el resto de la slide
+            # congelando el ultimo cuadro (tpad en ffmpeg_builder.py) en
+            # vez de repetir el video entero de nuevo.
+            raws_a_pedir.append(duracion_real)
+            loops_necesarios.append(False)
+            freezes_extra.append(max(duracion - (duracion_real / velocidad), 0.0))
+
     slides_para_filtro = [
         {
             "duracion": duracion,
@@ -484,9 +633,16 @@ def generar():
             "audio_original": audio_original == "1" and _es_video(ruta.name),
             "es_video": _es_video(ruta.name),
             "musica_volumen_original": volumen,
+            "sin_zoom": sin_zoom == "1",
+            # Solo tiene sentido en un video real -- en una imagen se ignora
+            # (no hay fuente cruda que acelerar, su duración ya es exacta).
+            "velocidad": velocidad if _es_video(ruta.name) else VELOCIDAD_DEFAULT,
+            "nivel_zoom": zoom_nivel,
+            "freeze_extra": freeze_extra,
         }
-        for duracion, transicion, audio_original, volumen, ruta in zip(
-            duraciones, transiciones_crudas, audio_original_crudos, musicas_volumen, rutas_slides
+        for duracion, transicion, audio_original, volumen, ruta, sin_zoom, velocidad, zoom_nivel, freeze_extra in zip(
+            duraciones, transiciones_crudas, audio_original_crudos, musicas_volumen, rutas_slides, sin_zoom_crudos,
+            velocidades, zoom_nivel_crudos, freezes_extra,
         )
     ]
     filtro, duracion_total = construir_filtro(slides_para_filtro, hay_cierre, hay_musica, musica_offset)
@@ -495,14 +651,14 @@ def generar():
     ruta_filtro.write_text(filtro, encoding="utf-8")
 
     args = ["ffmpeg", "-y", "-hide_banner"]
-    for ruta, duracion in zip(rutas_slides, duraciones):
+    for ruta, raw_a_pedir, hace_falta_loop in zip(rutas_slides, raws_a_pedir, loops_necesarios):
         if _es_video(ruta.name):
-            # -stream_loop cubre tanto videos mas cortos que la duracion
-            # pedida (se repiten) como mas largos (-t los recorta) --
-            # mismo mecanismo que ya usamos para la musica. El audio
-            # propio del clip nunca se mapea mas abajo, asi que queda
-            # mudo en el resultado final sin hacer nada extra.
-            args += ["-stream_loop", "-1", "-t", str(duracion), "-i", str(ruta)]
+            # El audio propio del clip nunca se mapea mas abajo, asi que
+            # queda mudo en el resultado final sin hacer nada extra.
+            if hace_falta_loop:
+                args += ["-stream_loop", "-1", "-t", str(raw_a_pedir), "-i", str(ruta)]
+            else:
+                args += ["-t", str(raw_a_pedir), "-i", str(ruta)]
         else:
             # Sin "-t" acá a propósito: es un loop infinito de una sola
             # imagen -- el "trim" dentro del filtro (ver ffmpeg_builder.py)

@@ -440,13 +440,20 @@ main {
    quedaba roto -- se adapta a cualquier ancho sin breakpoints fijos. */
 .slide-controles {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
-  flex-shrink: 0;
+  /* Sin flex-shrink:0 el grupo nunca se achicaba por debajo de su ancho
+     "natural" (todo en una sola linea), asi que el flex-wrap de arriba
+     nunca llegaba a activarse -- confirmado midiendo en el navegador que
+     el grupo se salia de la tarjeta en vez de bajar de linea. */
+  min-width: 0;
   margin-left: auto;
 }
 
-.audio-toggle {
+.audio-toggle,
+.sin-zoom-toggle {
   display: flex;
   align-items: center;
   gap: 5px;
