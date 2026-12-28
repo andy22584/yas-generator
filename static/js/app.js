@@ -572,6 +572,8 @@ const DURACION_MAXIMA_SLIDE = 30;
 // slide con ese valor en vez del default de 3s -- así no se termina
 // recortando el clip sin querer si el usuario se olvida de ajustarlo a
 // mano (ver pregunta del dueño sobre el timelapse de la Snapmaker U1).
+// Guarda la duración cruda en slide.duracionRealVideo para que
+// recalcularDuracionPorVelocidad() la pueda usar después (ver ahí).
 async function precargarDuracionVideo(slide) {
   const fd = new FormData();
   if (slide.file) {
@@ -585,13 +587,27 @@ async function precargarDuracionVideo(slide) {
     const resp = await fetch("/duracion-video", { method: "POST", body: fd });
     const datos = await resp.json();
     if (datos.error) return;
-    slide.duracion = Math.min(datos.duracion, DURACION_MAXIMA_SLIDE);
+    slide.duracionRealVideo = datos.duracion;
+    recalcularDuracionPorVelocidad(slide);
   } catch (err) {
     // Si falla queda el default de 3s -- no bloquea nada, el usuario
     // puede seguir ajustando la duración a mano.
     return;
   }
   render();
+}
+
+// Bug real reportado (2026-12-22): con la duración precargada igual al
+// largo real del clip, poner velocidad > 1x hacía que "duracion*velocidad"
+// (ver app.py) superara el metraje real del video y el freeze_extra
+// congelara el último cuadro una parte del tiempo, en vez de mostrar el
+// clip entero acelerado. Recalcula la duración = duración real / velocidad
+// para que el clip completo entre justo en ese tiempo, sin congelarse.
+// Solo toca el campo si ya se conoce la duración real (si /duracion-video
+// falló, no hay de donde calcular -- el usuario ajusta a mano como antes).
+function recalcularDuracionPorVelocidad(slide) {
+  if (!slide.duracionRealVideo) return;
+  slide.duracion = Math.min(slide.duracionRealVideo / (slide.velocidad ?? 1.0), DURACION_MAXIMA_SLIDE);
 }
 
 function nombreSlide(slide) {
@@ -724,6 +740,8 @@ function render() {
       });
       selectVelocidad.addEventListener("change", () => {
         slide.velocidad = parseFloat(selectVelocidad.value) || 1.0;
+        recalcularDuracionPorVelocidad(slide);
+        render();
       });
       controles.appendChild(selectVelocidad);
     }

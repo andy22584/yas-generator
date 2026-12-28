@@ -108,20 +108,31 @@ def _normalizar(nivel_zoom: str = "none") -> str:
     )
 
 
-def _tpad_congelado(freeze_extra: float) -> str:
-    """Fragmento de filtro (con coma inicial, o vacio) que congela el
-    ultimo cuadro del clip durante freeze_extra segundos extra.
+def _tpad_congelado(duracion_slide: float) -> str:
+    """Fragmento de filtro (con coma final) que congela el ultimo cuadro
+    del clip durante "duracion_slide" segundos extra -- un margen a
+    proposito generoso (siempre alcanza con un solo frame real para
+    clonar), pensado para que el "trim=end_frame=..." que sigue siempre
+    tenga de donde cortar, sin importar cuanto contenido real haya
+    decodificado el clip.
 
-    Se usa cuando un video no tiene suficiente metraje real para cubrir
-    duracion*velocidad sin repetirse (ver app.py, calculo de
-    "freeze_extra") -- en vez de que el input vuelva a loopear el clip
-    entero una segunda vez (bug reportado: "puso 2 veces el video en
-    2x"), se pide solo el metraje real una vez y se completa el resto de
-    la duracion de la slide congelando el ultimo cuadro.
+    Antes esto se activaba solo si "duracion_real_video" (via ffprobe,
+    ver app.py) decia que el clip no alcanzaba -- bug real encontrado
+    (2026-12-22): en una grabacion de pantalla de celular, la duracion
+    que reporta ffprobe sobre el contenedor no siempre coincide con la
+    cantidad real de cuadros decodificables (conocido en grabadores de
+    pantalla), asi que esa cuenta decia "alcanza" cuando en realidad el
+    video cortaba antes -- sin ningun freeze de respaldo, el resto de la
+    cadena de xfade se quedaba esperando cuadros que nunca llegaban y
+    el video final cortaba ahi (el audio seguia porque se arma aparte,
+    con una duracion fija). Aplicar el margen siempre, sin confiar en
+    esa cuenta, y recortar siempre al cuadro exacto despues, hace que la
+    duracion de esta slide sea correcta pase lo que pase con el metraje
+    real -- tambien reemplaza al viejo bug ya resuelto de "el loop
+    entero se repetia dos veces en 2x" (el margen frena en seco en el
+    trim, nunca repite el clip).
     """
-    if freeze_extra <= 0:
-        return ""
-    return f",tpad=stop_mode=clone:stop_duration={freeze_extra:.3f}"
+    return f"tpad=stop_mode=clone:stop_duration={duracion_slide:.3f},"
 
 
 def _duracion_transicion(clave_transicion: str, dur_a: float, dur_b: float) -> float:
@@ -175,10 +186,13 @@ def construir_filtro(
             # dueño sobre el timelapse de la Snapmaker U1).
             if slide.get("es_video"):
                 velocidad = slide.get("velocidad", 1.0)
-                tpad = _tpad_congelado(slide.get("freeze_extra", 0.0))
+                cuadros = round(slide["duracion"] * FPS)
                 lineas.append(
                     f"[{i}:v]{_normalizar(slide.get('nivel_zoom', 'none'))},"
-                    f"setpts=PTS/{velocidad},fps={FPS}{tpad},format=yuv420p,settb=1/{FPS}[v{i}]"
+                    f"setpts=PTS/{velocidad},fps={FPS},"
+                    f"{_tpad_congelado(slide['duracion'])}"
+                    f"trim=end_frame={cuadros},setpts=PTS-STARTPTS,"
+                    f"format=yuv420p,settb=1/{FPS}[v{i}]"
                 )
             else:
                 cuadros = round(slide["duracion"] * FPS)
@@ -204,10 +218,13 @@ def construir_filtro(
             # cantidad correcta de cuadros (duracion*FPS) para que zoompan
             # los pase 1 a 1 sin alterar la duracion.
             velocidad = slide.get("velocidad", 1.0)
-            tpad = _tpad_congelado(slide.get("freeze_extra", 0.0))
+            cuadros = round(slide["duracion"] * FPS)
             lineas.append(
                 f"[{i}:v]{_normalizar(slide.get('nivel_zoom', 'none'))},"
-                f"setpts=PTS/{velocidad},fps={FPS}{tpad},scale={ANCHO*2}:{ALTO*2},"
+                f"setpts=PTS/{velocidad},fps={FPS},"
+                f"{_tpad_congelado(slide['duracion'])}"
+                f"trim=end_frame={cuadros},setpts=PTS-STARTPTS,"
+                f"scale={ANCHO*2}:{ALTO*2},"
                 f"zoompan=z='min(zoom+{ZOOM_INCREMENTO_SLIDE},{ZOOM_MAXIMO_SLIDE})':d=1:"
                 f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={ANCHO}x{ALTO}:fps={FPS}"
                 f",format=yuv420p,settb=1/{FPS}[v{i}]"
@@ -338,11 +355,10 @@ def _agregar_audio(
         delay_ms = round(inicio_i * 1000)
         # atempo antes del atrim: el audio crudo de [i:a] llega con el
         # mismo "-t" que se le pidio al video de ese input en app.py
-        # (duracion*velocidad, o menos si el clip no alcanzaba -- ver
-        # "freeze_extra"/tpad mas arriba) -- atempo lo comprime por
-        # velocidad y el atrim de abajo listo corta (o, si quedo corto
-        # por un freeze, simplemente toma todo lo que hay) a "duracion"
-        # segundos para que quede sincronizado con el video.
+        # (duracion*velocidad, o menos si el clip no alcanzaba) --
+        # atempo lo comprime por velocidad y el atrim de abajo listo
+        # corta (o, si quedo corto, simplemente toma todo lo que hay) a
+        # "duracion" segundos para que quede sincronizado con el video.
         lineas_audio.append(
             f"[{i}:a]atempo={velocidad_i},atrim=0:{duracion_i:.3f},asetpts=PTS-STARTPTS,"
             f"afade=t=in:st=0:d={_FADE_AUDIO_ORIGINAL},afade=t=out:st={fin_fade:.3f}:d={_FADE_AUDIO_ORIGINAL},"
@@ -387,11 +403,11 @@ if __name__ == "__main__":
     print(filtro)
     print(f"Duracion total esperada: {dur}s")
 
-    print("\n=== Video con zoom 2x y freeze_extra (clip corto a 2x) ===")
+    print("\n=== Video con zoom 2x y clip corto (menos metraje que duracion*velocidad) ===")
     filtro, dur = construir_filtro(
         [{
             "duracion": 4.0, "transicion": "fade", "es_video": True,
-            "velocidad": 2.0, "nivel_zoom": "2x", "freeze_extra": 1.2,
+            "velocidad": 2.0, "nivel_zoom": "2x",
         }],
         hay_cierre=False,
     )

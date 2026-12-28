@@ -579,50 +579,32 @@ def generar():
 
     # Cuanto "-t" pedirle a cada video de entrada, y si hace falta
     # "-stream_loop" para cubrirlo -- se decide ACA (antes de armar el
-    # filtro) porque, cuando el clip se queda corto, hace falta avisarle
-    # a ffmpeg_builder.py cuanto "freeze_extra" congelar en el filtro en
-    # vez de dejar que el input lo repita entero una segunda vez (bug
-    # reportado: a velocidad 2x, un clip ya recortado a la duracion de la
-    # slide se repetia completo dos veces en vez de reproducirse una sola
-    # vez mas rapido). Antes se pedia siempre "duracion*velocidad" con
-    # loop infinito, lo cual, con el workflow real del dueño (duracion ya
-    # precargada igual a la duracion real del clip via /duracion-video),
-    # fuerza casi siempre ese loop a repetir el clip entero.
+    # filtro). A velocidad 1.0 se mantiene el comportamiento historico
+    # (loopear para estirar un clip mas corto que la duracion asignada).
+    # A velocidad > 1.0 no se loopea (evita el bug ya resuelto: "el clip
+    # se repetia completo dos veces en 2x") y no hace falta decidir acá
+    # si el clip real alcanza o no -- ffmpeg_builder.py siempre congela
+    # el ultimo cuadro como margen y recorta a la duracion exacta de la
+    # slide, pase lo que pase con el metraje real. Antes esa decision se
+    # tomaba con la duracion que reporta ffprobe (_duracion_real_video),
+    # pero un bug real (2026-12-22) mostro que en una grabacion de
+    # pantalla de celular esa duracion de metadata puede no coincidir
+    # con la cantidad real de cuadros decodificables: cuando decia
+    # "alcanza" sin alcanzar de verdad, no se aplicaba ningun freeze de
+    # respaldo y el video final cortaba a mitad de los slides siguientes.
     raws_a_pedir = []
     loops_necesarios = []
-    freezes_extra = []
     for ruta, duracion, velocidad in zip(rutas_slides, duraciones, velocidades):
         if not _es_video(ruta.name):
             raws_a_pedir.append(None)
             loops_necesarios.append(False)
-            freezes_extra.append(0.0)
             continue
-        raw_necesario = duracion * velocidad
         if velocidad == 1.0:
-            # Comportamiento historico sin cambios: loopear para estirar
-            # un clip mas corto que la duracion asignada es la red de
-            # seguridad de siempre, no hace falta ffprobe.
-            raws_a_pedir.append(raw_necesario)
+            raws_a_pedir.append(duracion)
             loops_necesarios.append(True)
-            freezes_extra.append(0.0)
-            continue
-        duracion_real = _duracion_real_video(ruta)
-        if duracion_real is None or duracion_real >= raw_necesario:
-            # Hay (o no se pudo confirmar, y se asume que si) suficiente
-            # contenido real -- no hace falta loopear, se evita cualquier
-            # repeticion visible del clip.
-            raws_a_pedir.append(raw_necesario)
-            loops_necesarios.append(False)
-            freezes_extra.append(0.0)
         else:
-            # El clip no alcanza para llenar "duracion*velocidad" sin
-            # repetirse -- se pide solo lo que tiene de verdad (una sola
-            # pasada, sin loop) y se completa el resto de la slide
-            # congelando el ultimo cuadro (tpad en ffmpeg_builder.py) en
-            # vez de repetir el video entero de nuevo.
-            raws_a_pedir.append(duracion_real)
+            raws_a_pedir.append(duracion * velocidad)
             loops_necesarios.append(False)
-            freezes_extra.append(max(duracion - (duracion_real / velocidad), 0.0))
 
     slides_para_filtro = [
         {
@@ -638,11 +620,10 @@ def generar():
             # (no hay fuente cruda que acelerar, su duración ya es exacta).
             "velocidad": velocidad if _es_video(ruta.name) else VELOCIDAD_DEFAULT,
             "nivel_zoom": zoom_nivel,
-            "freeze_extra": freeze_extra,
         }
-        for duracion, transicion, audio_original, volumen, ruta, sin_zoom, velocidad, zoom_nivel, freeze_extra in zip(
+        for duracion, transicion, audio_original, volumen, ruta, sin_zoom, velocidad, zoom_nivel in zip(
             duraciones, transiciones_crudas, audio_original_crudos, musicas_volumen, rutas_slides, sin_zoom_crudos,
-            velocidades, zoom_nivel_crudos, freezes_extra,
+            velocidades, zoom_nivel_crudos,
         )
     ]
     filtro, duracion_total = construir_filtro(slides_para_filtro, hay_cierre, hay_musica, musica_offset)
