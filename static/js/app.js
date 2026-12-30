@@ -42,6 +42,25 @@ const selectCalidad = document.getElementById("select-calidad");
 const checkCierreFijo = document.getElementById("check-cierre-fijo");
 const btnAgregarCierre = document.getElementById("btn-agregar-cierre");
 
+// --- "Agregar slide personalizado": fondo fijo de custom_slide/ + texto
+// por línea dibujado encima con canvas (ver dibujarCanvasCustomSlide
+// más abajo) -- el resultado se manda a /generar como un slide de imagen
+// común (slide.file), no hace falta ningún endpoint nuevo para eso. ---
+const btnAgregarSlideCustom = document.getElementById("btn-agregar-slide-custom");
+const modalSlideCustom = document.getElementById("modal-slide-custom");
+const btnCerrarSlideCustom = document.getElementById("btn-cerrar-slide-custom");
+const customSlideErrorEl = document.getElementById("custom-slide-error");
+const canvasSlideCustom = document.getElementById("canvas-slide-custom");
+const ctxSlideCustom = canvasSlideCustom.getContext("2d");
+const lineasSlideCustomEl = document.getElementById("lineas-slide-custom");
+const btnAgregarLineaCustom = document.getElementById("btn-agregar-linea-custom");
+const inputCustomSlideTamano = document.getElementById("input-custom-slide-tamano");
+const inputCustomSlidePosicion = document.getElementById("input-custom-slide-posicion");
+const btnConfirmarSlideCustom = document.getElementById("btn-confirmar-slide-custom");
+
+const btnLimpiarTodo = document.getElementById("btn-limpiar-todo");
+const limpiarMensajeEl = document.getElementById("limpiar-mensaje");
+
 const checkTema = document.getElementById("check-tema");
 const btnIdioma = document.getElementById("btn-idioma");
 const idiomaLista = document.getElementById("idioma-lista");
@@ -1054,6 +1073,231 @@ btnMoverAbajoSel.addEventListener("click", () => moverSeleccionados(1));
 btnCancelarSeleccion.addEventListener("click", () => {
   seleccionados.clear();
   render();
+});
+
+// --- "Agregar slide personalizado" ---
+
+const CUSTOM_SLIDE_COLOR_DEFAULT = "#ffffff";
+const CUSTOM_SLIDE_COLOR_ACENTO = "#ff2d78";
+const CUSTOM_SLIDE_MARGEN = 90; // px de margen seguro a cada lado (canvas de 1080 de ancho)
+
+let customSlideLineas = [];
+let customSlideFondoImg = null;
+
+function nuevaLineaCustomSlide(texto = "", color = CUSTOM_SLIDE_COLOR_DEFAULT) {
+  return { id: crypto.randomUUID(), texto, color };
+}
+
+// Reparte un texto largo en varias filas sin cortar palabras, igual que
+// un word-wrap de toda la vida -- cada "línea" que carga el usuario puede
+// terminar ocupando más de una fila visual en el canvas, pero todas las
+// filas resultantes conservan el color de esa línea.
+function envolverTextoCustomSlide(ctx, texto, anchoMaximo) {
+  const palabras = texto.split(/\s+/).filter(Boolean);
+  if (palabras.length === 0) return [];
+  const filas = [];
+  let actual = palabras[0];
+  for (let i = 1; i < palabras.length; i++) {
+    const candidato = `${actual} ${palabras[i]}`;
+    if (ctx.measureText(candidato).width <= anchoMaximo) {
+      actual = candidato;
+    } else {
+      filas.push(actual);
+      actual = palabras[i];
+    }
+  }
+  filas.push(actual);
+  return filas;
+}
+
+function dibujarFondoCoverCustomSlide(ctx, img, w, h) {
+  const escala = Math.max(w / img.width, h / img.height);
+  const anchoDestino = img.width * escala;
+  const altoDestino = img.height * escala;
+  ctx.drawImage(img, (w - anchoDestino) / 2, (h - altoDestino) / 2, anchoDestino, altoDestino);
+}
+
+async function dibujarCanvasCustomSlide() {
+  const w = canvasSlideCustom.width;
+  const h = canvasSlideCustom.height;
+  ctxSlideCustom.clearRect(0, 0, w, h);
+
+  if (customSlideFondoImg) {
+    dibujarFondoCoverCustomSlide(ctxSlideCustom, customSlideFondoImg, w, h);
+  } else {
+    ctxSlideCustom.fillStyle = "#000";
+    ctxSlideCustom.fillRect(0, 0, w, h);
+  }
+
+  const tamano = parseInt(inputCustomSlideTamano.value, 10) || 90;
+  const posicionPct = Math.min(100, Math.max(0, parseFloat(inputCustomSlidePosicion.value) || 0));
+  const anchoMaximo = w - CUSTOM_SLIDE_MARGEN * 2;
+  const interlineado = tamano * 1.15;
+
+  // Esperar la fuente evita que la primera pasada dibuje con la fuente de
+  // respaldo del navegador (se nota como un parpadeo de ancho distinto) --
+  // ya está precargada por el <link> de Google Fonts en index.html, esto
+  // solo garantiza que esté lista antes de medir/dibujar.
+  if (document.fonts && document.fonts.load) {
+    try {
+      await document.fonts.load(`800 ${tamano}px Inter`);
+    } catch (err) {
+      // Sin bloquear el dibujo si por algún motivo no se pudo precargar.
+    }
+  }
+
+  ctxSlideCustom.font = `800 ${tamano}px Inter, sans-serif`;
+  ctxSlideCustom.textAlign = "center";
+  ctxSlideCustom.textBaseline = "middle";
+
+  const filas = [];
+  for (const linea of customSlideLineas) {
+    if (!linea.texto.trim()) continue;
+    for (const fila of envolverTextoCustomSlide(ctxSlideCustom, linea.texto.trim(), anchoMaximo)) {
+      filas.push({ texto: fila, color: linea.color });
+    }
+  }
+  if (filas.length === 0) return;
+
+  const altoBloque = filas.length * interlineado;
+  const centroY = (posicionPct / 100) * h;
+  let y = centroY - altoBloque / 2 + interlineado / 2;
+  for (const fila of filas) {
+    ctxSlideCustom.fillStyle = fila.color;
+    ctxSlideCustom.fillText(fila.texto, w / 2, y);
+    y += interlineado;
+  }
+}
+
+function renderLineasCustomSlide() {
+  lineasSlideCustomEl.innerHTML = "";
+  customSlideLineas.forEach((linea) => {
+    const li = document.createElement("li");
+    li.className = "custom-slide-linea";
+
+    const texto = document.createElement("input");
+    texto.type = "text";
+    texto.placeholder = t("custom_slide_texto_placeholder");
+    texto.value = linea.texto;
+    texto.addEventListener("input", () => {
+      linea.texto = texto.value;
+      dibujarCanvasCustomSlide();
+    });
+    li.appendChild(texto);
+
+    const color = document.createElement("input");
+    color.type = "color";
+    color.value = linea.color;
+    color.addEventListener("input", () => {
+      linea.color = color.value;
+      dibujarCanvasCustomSlide();
+    });
+    li.appendChild(color);
+
+    if (customSlideLineas.length > 1) {
+      const quitar = document.createElement("button");
+      quitar.type = "button";
+      quitar.className = "icono-btn peligro";
+      quitar.title = t("custom_slide_quitar_linea");
+      quitar.innerHTML = ICONO_BORRAR;
+      quitar.addEventListener("click", () => {
+        customSlideLineas = customSlideLineas.filter((l) => l.id !== linea.id);
+        renderLineasCustomSlide();
+        dibujarCanvasCustomSlide();
+      });
+      li.appendChild(quitar);
+    }
+
+    lineasSlideCustomEl.appendChild(li);
+  });
+}
+
+async function cargarFondoCustomSlide() {
+  customSlideFondoImg = null;
+  customSlideErrorEl.hidden = true;
+  btnConfirmarSlideCustom.disabled = true;
+  const img = new Image();
+  try {
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = () => reject(new Error("sin_fondo"));
+      // Cache-bust: si el dueño reemplaza el archivo de custom_slide/ sin
+      // reiniciar el navegador, que la próxima apertura del modal traiga
+      // el archivo nuevo y no una copia vieja cacheada.
+      img.src = `/custom-slide/fondo?_=${Date.now()}`;
+    });
+    customSlideFondoImg = img;
+    btnConfirmarSlideCustom.disabled = false;
+  } catch (err) {
+    customSlideErrorEl.textContent = t("custom_slide_error_sin_fondo");
+    customSlideErrorEl.hidden = false;
+  }
+  dibujarCanvasCustomSlide();
+}
+
+function abrirModalSlideCustom() {
+  customSlideLineas = [nuevaLineaCustomSlide(), nuevaLineaCustomSlide("", CUSTOM_SLIDE_COLOR_ACENTO)];
+  inputCustomSlideTamano.value = 90;
+  inputCustomSlidePosicion.value = 60;
+  renderLineasCustomSlide();
+  modalSlideCustom.hidden = false;
+  cargarFondoCustomSlide();
+}
+
+function cerrarModalSlideCustom() {
+  modalSlideCustom.hidden = true;
+}
+
+btnAgregarSlideCustom.addEventListener("click", abrirModalSlideCustom);
+btnCerrarSlideCustom.addEventListener("click", cerrarModalSlideCustom);
+modalSlideCustom.addEventListener("click", (ev) => {
+  if (ev.target === modalSlideCustom) cerrarModalSlideCustom();
+});
+
+btnAgregarLineaCustom.addEventListener("click", () => {
+  customSlideLineas.push(nuevaLineaCustomSlide());
+  renderLineasCustomSlide();
+  dibujarCanvasCustomSlide();
+});
+
+inputCustomSlideTamano.addEventListener("input", () => dibujarCanvasCustomSlide());
+inputCustomSlidePosicion.addEventListener("input", () => dibujarCanvasCustomSlide());
+
+btnConfirmarSlideCustom.addEventListener("click", () => {
+  if (!customSlideFondoImg) return;
+  canvasSlideCustom.toBlob((blob) => {
+    if (!blob) return;
+    const file = new File([blob], `custom_${Date.now()}.png`, { type: "image/png" });
+    slides.push({
+      id: crypto.randomUUID(),
+      file,
+      duracion: 3,
+      transicion: TRANSICION_DEFAULT,
+      audioOriginal: false,
+      musicaVolumenOriginal: 0,
+      sinZoom: false,
+    });
+    cerrarModalSlideCustom();
+    render();
+  }, "image/png");
+});
+
+// --- "Clear All": vacía output/ y las carpetas temporales sueltas de
+// uploads/ (ver /limpiar en app.py) -- nunca toca audio/, videos/,
+// default_ending/ ni custom_slide/, esas son galerías reutilizables. ---
+btnLimpiarTodo.addEventListener("click", async () => {
+  if (!confirm(t("confirmar_limpiar_todo"))) return;
+  limpiarMensajeEl.hidden = true;
+  try {
+    const resp = await fetch("/limpiar", { method: "POST" });
+    const datos = await resp.json();
+    limpiarMensajeEl.textContent = datos.error
+      ? t("limpiar_todo_error", { msg: datos.mensaje || "" })
+      : t("limpiar_todo_resultado", { videos: datos.videos_borrados, temporales: datos.temporales_borrados });
+  } catch (err) {
+    limpiarMensajeEl.textContent = t("limpiar_todo_error", { msg: err.message });
+  }
+  limpiarMensajeEl.hidden = false;
 });
 
 // Evita perder el armado de slides/audio/cierre por un cierre de pestaña

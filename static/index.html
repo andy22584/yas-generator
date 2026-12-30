@@ -119,6 +119,9 @@
         <button id="btn-agregar-video-galeria" class="btn btn-secundario" type="button">
           <span class="btn-icono">+</span> <span data-i18n="btn_agregar_video_galeria">Agregar video de galería</span>
         </button>
+        <button id="btn-agregar-slide-custom" class="btn btn-secundario" type="button">
+          <span class="btn-icono">+</span> <span data-i18n="btn_agregar_slide_custom">Agregar slide personalizado</span>
+        </button>
         <button id="btn-agregar-cierre" class="btn btn-fantasma" type="button" disabled>
           <span class="btn-icono">+</span> <span data-i18n="btn_agregar_cierre">Agregar foto de cierre</span>
         </button>
@@ -227,6 +230,45 @@
         <p class="opciones-ayuda" data-i18n="puerto_ayuda">Reiniciá la app para que tome efecto.</p>
         <button id="btn-guardar-opciones" class="btn btn-secundario" type="button" data-i18n="guardar">Guardar</button>
         <p id="opciones-mensaje" class="opciones-mensaje" hidden></p>
+
+        <hr class="opciones-separador">
+        <h4 class="opciones-subtitulo" data-i18n="mantenimiento_titulo">Mantenimiento</h4>
+        <button id="btn-limpiar-todo" class="btn btn-fantasma peligro" type="button" data-i18n="btn_limpiar_todo">Vaciar output y temporales</button>
+        <p id="limpiar-mensaje" class="opciones-mensaje" hidden></p>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-slide-custom" class="modal-overlay" hidden>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 data-i18n="modal_slide_custom_titulo">Slide personalizado</h3>
+        <button id="btn-cerrar-slide-custom" class="icono-btn" type="button" title="Cerrar" data-i18n-title="cerrar">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p id="custom-slide-error" class="custom-slide-error" hidden></p>
+        <div class="custom-slide-layout">
+          <div class="custom-slide-preview-wrap">
+            <canvas id="canvas-slide-custom" width="1080" height="1920"></canvas>
+          </div>
+          <div class="custom-slide-controles">
+            <ul id="lineas-slide-custom" class="custom-slide-lineas"></ul>
+            <button id="btn-agregar-linea-custom" class="btn-texto" type="button" data-i18n="custom_slide_agregar_linea">+ Agregar línea</button>
+
+            <label class="opciones-campo">
+              <span data-i18n="custom_slide_tamano_label">Tamaño de letra</span>
+              <input id="input-custom-slide-tamano" type="number" min="20" max="200" step="2" value="90">
+            </label>
+            <label class="opciones-campo">
+              <span data-i18n="custom_slide_posicion_label">Posición vertical (%)</span>
+              <input id="input-custom-slide-posicion" type="number" min="0" max="100" step="1" value="60">
+            </label>
+
+            <button id="btn-confirmar-slide-custom" class="btn btn-primario" type="button" data-i18n="btn_agregar_slide_custom_confirmar">Agregar slide</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>

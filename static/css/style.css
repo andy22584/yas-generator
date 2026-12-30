@@ -1098,3 +1098,124 @@ button {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* --- Mantenimiento (Opciones) y "Clear All" --- */
+
+.opciones-separador {
+  border: none;
+  border-top: 1px solid var(--panel-borde);
+  margin: 16px 0 12px;
+}
+
+.opciones-subtitulo {
+  margin: 0 0 10px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--texto-tenue);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.btn-fantasma.peligro {
+  border-color: var(--error);
+  color: var(--error);
+}
+
+.btn-fantasma.peligro:hover:not(:disabled) {
+  background: var(--error);
+  color: var(--bg);
+  border-color: var(--error);
+}
+
+/* --- Modal "Agregar slide personalizado" --- */
+
+.custom-slide-error {
+  margin: 0 0 12px;
+  font-size: 0.82rem;
+  color: var(--error);
+}
+
+.custom-slide-layout {
+  display: flex;
+  gap: 18px;
+  align-items: flex-start;
+}
+
+.custom-slide-preview-wrap {
+  flex: 0 0 auto;
+  width: 180px;
+  border-radius: var(--radio-chico);
+  overflow: hidden;
+  border: 1px solid var(--panel-borde);
+  background: #000;
+}
+
+#canvas-slide-custom {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1080 / 1920;
+}
+
+.custom-slide-controles {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.custom-slide-lineas {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.custom-slide-linea {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.custom-slide-linea input[type="text"] {
+  flex: 1 1 auto;
+  min-width: 0;
+  background: var(--entrada);
+  border: 1px solid var(--panel-borde);
+  color: var(--texto);
+  border-radius: 7px;
+  padding: 7px 10px;
+  font-size: 0.85rem;
+  font-family: inherit;
+}
+
+.custom-slide-linea input[type="text"]:focus {
+  outline: none;
+  border-color: var(--acento);
+}
+
+.custom-slide-linea input[type="color"] {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--panel-borde);
+  border-radius: 7px;
+  background: none;
+  cursor: pointer;
+}
+
+@media (max-width: 480px) {
+  .custom-slide-layout {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .custom-slide-preview-wrap {
+    width: 140px;
+    margin: 0 auto;
+  }
+}

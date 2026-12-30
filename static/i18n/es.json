@@ -81,5 +81,19 @@
   "respuesta_inesperada": "El servidor respondió algo inesperado (HTTP {status}).",
   "error_red": "Error de red: {msg}",
   "seleccionado_singular": "1 slide seleccionado",
-  "seleccionados_plural": "{n} slides seleccionados"
+  "seleccionados_plural": "{n} slides seleccionados",
+  "btn_agregar_slide_custom": "Agregar slide personalizado",
+  "modal_slide_custom_titulo": "Slide personalizado",
+  "custom_slide_error_sin_fondo": "No hay ninguna imagen en la carpeta custom_slide/. Poné un archivo ahí y volvé a abrir esto.",
+  "custom_slide_agregar_linea": "+ Agregar línea",
+  "custom_slide_quitar_linea": "Quitar línea",
+  "custom_slide_texto_placeholder": "Texto de la línea",
+  "custom_slide_tamano_label": "Tamaño de letra",
+  "custom_slide_posicion_label": "Posición vertical (%)",
+  "btn_agregar_slide_custom_confirmar": "Agregar slide",
+  "mantenimiento_titulo": "Mantenimiento",
+  "btn_limpiar_todo": "Vaciar output y temporales",
+  "confirmar_limpiar_todo": "¿Seguro? Esto borra todos los videos de output/ y las carpetas temporales sueltas de uploads/ (no toca audio/, videos/, default_ending/ ni custom_slide/).",
+  "limpiar_todo_resultado": "Borrados {videos} video(s) y {temporales} carpeta(s) temporal(es).",
+  "limpiar_todo_error": "No se pudo limpiar: {msg}"
 }

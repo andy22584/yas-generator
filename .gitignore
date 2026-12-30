@@ -26,3 +26,5 @@ default_ending/*
 !default_ending/.gitkeep
 assets/*
 !assets/.gitkeep
+custom_slide/*
+!custom_slide/.gitkeep

@@ -81,5 +81,19 @@
   "respuesta_inesperada": "The server responded with something unexpected (HTTP {status}).",
   "error_red": "Network error: {msg}",
   "seleccionado_singular": "1 slide selected",
-  "seleccionados_plural": "{n} slides selected"
+  "seleccionados_plural": "{n} slides selected",
+  "btn_agregar_slide_custom": "Add custom slide",
+  "modal_slide_custom_titulo": "Custom slide",
+  "custom_slide_error_sin_fondo": "There's no image in the custom_slide/ folder. Put a file there and open this again.",
+  "custom_slide_agregar_linea": "+ Add line",
+  "custom_slide_quitar_linea": "Remove line",
+  "custom_slide_texto_placeholder": "Line text",
+  "custom_slide_tamano_label": "Font size",
+  "custom_slide_posicion_label": "Vertical position (%)",
+  "btn_agregar_slide_custom_confirmar": "Add slide",
+  "mantenimiento_titulo": "Maintenance",
+  "btn_limpiar_todo": "Clear output and temp files",
+  "confirmar_limpiar_todo": "Are you sure? This deletes every video in output/ and the stray temp folders in uploads/ (doesn't touch audio/, videos/, default_ending/ or custom_slide/).",
+  "limpiar_todo_resultado": "Deleted {videos} video(s) and {temporales} temp folder(s).",
+  "limpiar_todo_error": "Couldn't clear: {msg}"
 }

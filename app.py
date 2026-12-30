@@ -27,6 +27,13 @@ OUTPUT_DIR = BASE_DIR / "output"
 DEFAULT_ENDING_DIR = BASE_DIR / "default_ending"
 AUDIO_DIR = BASE_DIR / "audio"
 VIDEOS_DIR = BASE_DIR / "videos"
+# Fondo fijo para "Agregar slide personalizado" -- mismo patrón que
+# default_ending/ (una sola imagen, la primera por orden alfabetico si
+# hay mas de una), el usuario la pone a mano en esta carpeta. El texto
+# que se compone encima lo arma el canvas del frontend (ver
+# /custom-slide/fondo y app.js) -- este archivo nunca se edita ni se
+# copia, solo se sirve de lectura para dibujar arriba.
+CUSTOM_SLIDE_DIR = BASE_DIR / "custom_slide"
 CONFIG_PATH = BASE_DIR / "config.json"
 
 UPLOADS_DIR.mkdir(exist_ok=True)
@@ -34,6 +41,7 @@ OUTPUT_DIR.mkdir(exist_ok=True)
 DEFAULT_ENDING_DIR.mkdir(exist_ok=True)
 AUDIO_DIR.mkdir(exist_ok=True)
 VIDEOS_DIR.mkdir(exist_ok=True)
+CUSTOM_SLIDE_DIR.mkdir(exist_ok=True)
 
 CONFIG_DEFAULT = {"puerto": 5151, "idioma": "es", "tema": "oscuro"}
 IDIOMAS_VALIDOS = ("es", "en")
@@ -128,6 +136,17 @@ def _buscar_imagen_cierre_fija():
     # mas de una imagen, se usa la primera por orden alfabetico (determinista).
     candidatas = sorted(
         p for p in DEFAULT_ENDING_DIR.iterdir()
+        if p.is_file() and _extension_valida(p.name, EXTENSIONES_IMAGEN_VALIDAS)
+    )
+    return candidatas[0] if candidatas else None
+
+
+def _buscar_fondo_custom_slide():
+    # Mismo criterio que _buscar_imagen_cierre_fija(): toma lo que haya en
+    # la carpeta del proyecto, primera por orden alfabetico si hay mas de
+    # un archivo (determinista).
+    candidatas = sorted(
+        p for p in CUSTOM_SLIDE_DIR.iterdir()
         if p.is_file() and _extension_valida(p.name, EXTENSIONES_IMAGEN_VALIDAS)
     )
     return candidatas[0] if candidatas else None
@@ -263,6 +282,57 @@ def videos(nombre):
     # generación en sí no pasa por HTTP, lee directo del disco (ver
     # _buscar_video_galeria).
     return send_from_directory(VIDEOS_DIR, nombre)
+
+
+@app.route("/custom-slide/fondo")
+def custom_slide_fondo():
+    # Sirve el fondo fijo para que el canvas del modal "Agregar slide
+    # personalizado" lo cargue como <img> y dibuje el texto encima -- la
+    # composición final (fondo + texto) la arma el frontend y la manda a
+    # /generar como un slide de imagen común (tipo "archivo"), nunca pasa
+    # por acá de nuevo.
+    ruta = _buscar_fondo_custom_slide()
+    if ruta is None:
+        return jsonify({
+            "error": True,
+            "mensaje": "No hay ninguna imagen en la carpeta custom_slide/. Poné un archivo ahí.",
+        }), 404
+    return send_from_directory(CUSTOM_SLIDE_DIR, ruta.name)
+
+
+@app.route("/limpiar", methods=["POST"])
+def limpiar():
+    # "Clear All": borra los videos generados en output/ y las carpetas de
+    # uploads/ que hayan quedado sueltas (jobs viejos que terminaron en
+    # error, o que se cortó el proceso antes de que el finally de
+    # _ejecutar_ffmpeg_en_segundo_plano las borrara). A proposito NO toca
+    # audio/, videos/, default_ending/ ni custom_slide/ -- esas son
+    # galerías reutilizables que el usuario va llenando a mano, no basura.
+    videos_borrados = 0
+    for p in OUTPUT_DIR.iterdir():
+        if p.name == ".gitkeep" or not p.is_file():
+            continue
+        p.unlink()
+        videos_borrados += 1
+
+    # No borrar la carpeta de un job que todavía está procesando -- un
+    # render en curso tiene su job_dir vivo bajo uploads/<job_id>/ hasta
+    # que termina (ver _ejecutar_ffmpeg_en_segundo_plano).
+    with JOBS_LOCK:
+        jobs_en_curso = {job_id for job_id, job in JOBS.items() if job["estado"] == "procesando"}
+
+    temporales_borrados = 0
+    for p in UPLOADS_DIR.iterdir():
+        if p.name == ".gitkeep" or not p.is_dir() or p.name in jobs_en_curso:
+            continue
+        shutil.rmtree(p, ignore_errors=True)
+        temporales_borrados += 1
+
+    return jsonify({
+        "error": False,
+        "videos_borrados": videos_borrados,
+        "temporales_borrados": temporales_borrados,
+    })
 
 
 def _duracion_real_video(ruta):
