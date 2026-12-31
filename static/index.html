@@ -273,6 +273,35 @@
     </div>
   </div>
 
+  <div id="modal-editar-video" class="modal-overlay" hidden>
+    <div class="modal-dialog modal-dialog-ancho">
+      <div class="modal-header">
+        <h3 data-i18n="editar_video_titulo">Editar video</h3>
+        <button id="btn-cerrar-editar-video" class="icono-btn" type="button" title="Cerrar" data-i18n-title="cerrar">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="editar-video-ayuda" data-i18n="editar_video_ayuda">Arrastrá los extremos para elegir el tramo del video que se va a usar.</p>
+        <video id="video-editar-video" class="editar-video-preview" controls muted playsinline></video>
+
+        <div id="pista-editar-video" class="editar-video-pista">
+          <div id="rango-editar-video" class="editar-video-rango"></div>
+          <div id="manija-inicio-editar-video" class="editar-video-manija" data-tipo="inicio"></div>
+          <div id="manija-fin-editar-video" class="editar-video-manija" data-tipo="fin"></div>
+        </div>
+
+        <div class="editar-video-lecturas">
+          <span><span data-i18n="editar_video_inicio_label">Inicio</span>: <strong id="lectura-inicio-editar-video">0:00.0</strong></span>
+          <span><span data-i18n="editar_video_fin_label">Fin</span>: <strong id="lectura-fin-editar-video">0:00.0</strong></span>
+          <span><span data-i18n="editar_video_duracion_label">Duración del tramo</span>: <strong id="lectura-duracion-editar-video">0:00.0</strong></span>
+        </div>
+
+        <button id="btn-confirmar-editar-video" class="btn btn-primario" type="button" data-i18n="editar_video_confirmar">Guardar recorte</button>
+      </div>
+    </div>
+  </div>
+
   <script src="/js/app.js"></script>
 </body>
 </html>

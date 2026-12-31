@@ -95,5 +95,11 @@
   "btn_limpiar_todo": "Clear output and temp files",
   "confirmar_limpiar_todo": "Are you sure? This deletes every video in output/ and the stray temp folders in uploads/ (doesn't touch audio/, videos/, default_ending/ or custom_slide/).",
   "limpiar_todo_resultado": "Deleted {videos} video(s) and {temporales} temp folder(s).",
-  "limpiar_todo_error": "Couldn't clear: {msg}"
+  "limpiar_todo_error": "Couldn't clear: {msg}",
+  "editar_video_titulo": "Edit video",
+  "editar_video_ayuda": "Drag the ends to pick the segment of the video you want to use.",
+  "editar_video_inicio_label": "Start",
+  "editar_video_fin_label": "End",
+  "editar_video_duracion_label": "Clip length",
+  "editar_video_confirmar": "Save trim"
 }

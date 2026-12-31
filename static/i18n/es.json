@@ -95,5 +95,11 @@
   "btn_limpiar_todo": "Vaciar output y temporales",
   "confirmar_limpiar_todo": "¿Seguro? Esto borra todos los videos de output/ y las carpetas temporales sueltas de uploads/ (no toca audio/, videos/, default_ending/ ni custom_slide/).",
   "limpiar_todo_resultado": "Borrados {videos} video(s) y {temporales} carpeta(s) temporal(es).",
-  "limpiar_todo_error": "No se pudo limpiar: {msg}"
+  "limpiar_todo_error": "No se pudo limpiar: {msg}",
+  "editar_video_titulo": "Editar video",
+  "editar_video_ayuda": "Arrastrá los extremos para elegir el tramo del video que se va a usar.",
+  "editar_video_inicio_label": "Inicio",
+  "editar_video_fin_label": "Fin",
+  "editar_video_duracion_label": "Duración del tramo",
+  "editar_video_confirmar": "Guardar recorte"
 }

@@ -61,6 +61,20 @@ const btnConfirmarSlideCustom = document.getElementById("btn-confirmar-slide-cus
 const btnLimpiarTodo = document.getElementById("btn-limpiar-todo");
 const limpiarMensajeEl = document.getElementById("limpiar-mensaje");
 
+// --- "Edit Video": timeline visual para elegir el tramo (inicio/fin) de
+// un video ya agregado -- ver abrirModalEditarVideo más abajo. ---
+const modalEditarVideo = document.getElementById("modal-editar-video");
+const btnCerrarEditarVideo = document.getElementById("btn-cerrar-editar-video");
+const videoEditarVideo = document.getElementById("video-editar-video");
+const pistaEditarVideo = document.getElementById("pista-editar-video");
+const rangoEditarVideo = document.getElementById("rango-editar-video");
+const manijaInicioEditarVideo = document.getElementById("manija-inicio-editar-video");
+const manijaFinEditarVideo = document.getElementById("manija-fin-editar-video");
+const lecturaInicioEditarVideo = document.getElementById("lectura-inicio-editar-video");
+const lecturaFinEditarVideo = document.getElementById("lectura-fin-editar-video");
+const lecturaDuracionEditarVideo = document.getElementById("lectura-duracion-editar-video");
+const btnConfirmarEditarVideo = document.getElementById("btn-confirmar-editar-video");
+
 const checkTema = document.getElementById("check-tema");
 const btnIdioma = document.getElementById("btn-idioma");
 const idiomaLista = document.getElementById("idioma-lista");
@@ -78,6 +92,7 @@ const ICONO_BAJAR = '<svg viewBox="0 0 24 24" fill="none"><path d="M12 5v14M5 12
 const ICONO_BORRAR = '<svg viewBox="0 0 24 24" fill="none"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m2 0-.7 12.1a2 2 0 0 1-2 1.9H9.7a2 2 0 0 1-2-1.9L7 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICONO_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5-11-6.5z"/></svg>';
 const ICONO_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5h3v13H8zM13 5.5h3v13h-3z"/></svg>';
+const ICONO_EDITAR_VIDEO = '<svg viewBox="0 0 24 24" fill="none"><path d="M6 7a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM6 13a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7.5 8.5 19 17M7.5 15.5 19 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 // Mismas claves que TRANSICIONES_VALIDAS en ffmpeg_builder.py -- si se
 // agrega una acá hay que agregarla (y validarla) también del lado del
@@ -620,13 +635,18 @@ async function precargarDuracionVideo(slide) {
 // largo real del clip, poner velocidad > 1x hacía que "duracion*velocidad"
 // (ver app.py) superara el metraje real del video y el freeze_extra
 // congelara el último cuadro una parte del tiempo, en vez de mostrar el
-// clip entero acelerado. Recalcula la duración = duración real / velocidad
-// para que el clip completo entre justo en ese tiempo, sin congelarse.
-// Solo toca el campo si ya se conoce la duración real (si /duracion-video
-// falló, no hay de donde calcular -- el usuario ajusta a mano como antes).
+// clip entero acelerado. Recalcula la duración = duración cruda / velocidad
+// para que el tramo elegido entre justo en ese tiempo, sin congelarse.
+// "duracionCruda" es el largo del tramo que realmente se va a pedir
+// (duracionRealVideo si nunca se recortó nada, o "fin - inicio" si se usó
+// el timeline visual de "Edit Video" -- ver confirmarEdicionVideo). Solo
+// toca el campo si ya se conoce algún largo de referencia (si
+// /duracion-video falló y nunca se recortó, no hay de donde calcular --
+// el usuario ajusta a mano como antes).
 function recalcularDuracionPorVelocidad(slide) {
-  if (!slide.duracionRealVideo) return;
-  slide.duracion = Math.min(slide.duracionRealVideo / (slide.velocidad ?? 1.0), DURACION_MAXIMA_SLIDE);
+  const crudo = slide.duracionCruda ?? slide.duracionRealVideo;
+  if (!crudo) return;
+  slide.duracion = Math.min(crudo / (slide.velocidad ?? 1.0), DURACION_MAXIMA_SLIDE);
 }
 
 function nombreSlide(slide) {
@@ -763,6 +783,14 @@ function render() {
         render();
       });
       controles.appendChild(selectVelocidad);
+
+      const editarVideo = document.createElement("button");
+      editarVideo.type = "button";
+      editarVideo.className = "icono-btn";
+      editarVideo.title = t("editar_video_titulo");
+      editarVideo.innerHTML = ICONO_EDITAR_VIDEO;
+      editarVideo.addEventListener("click", () => abrirModalEditarVideo(slide));
+      controles.appendChild(editarVideo);
     }
 
     if (indice > 0) {
@@ -1008,6 +1036,7 @@ btnGenerar.addEventListener("click", async () => {
     fd.append("sin_zoom", slide.sinZoom ? "1" : "0");
     fd.append("velocidades", String(slide.velocidad ?? 1.0));
     fd.append("zoom_nivel", slide.nivelZoom ?? ZOOM_NIVEL_DEFAULT);
+    fd.append("inicios", String(slide.inicio ?? 0));
   });
   if (checkCierreFijo.checked) {
     fd.append("cierre_fijo", "1");
@@ -1298,6 +1327,119 @@ btnLimpiarTodo.addEventListener("click", async () => {
     limpiarMensajeEl.textContent = t("limpiar_todo_error", { msg: err.message });
   }
   limpiarMensajeEl.hidden = false;
+});
+
+// --- "Edit Video": timeline visual para recortar un video ya agregado.
+// El track representa los segundos crudos del clip original (0 a
+// duracionRealVideo); al confirmar se guarda slide.inicio (offset de -ss
+// en app.py) y slide.duracionCruda (= fin - inicio), y se recalcula
+// slide.duracion con recalcularDuracionPorVelocidad() para que la
+// velocidad elegida siga aplicando sobre el tramo nuevo. ---
+let edicionVideoSlideActual = null;
+let edicionVideoDuracionTotal = 0;
+let edicionVideoInicio = 0;
+let edicionVideoFin = 0;
+let edicionVideoArrastrando = null;
+const EDICION_VIDEO_TRAMO_MINIMO = 0.2;
+
+function urlVideoSlide(slide) {
+  return slide.file ? URL.createObjectURL(slide.file) : `/videos/${encodeURIComponent(slide.galeriaNombre)}`;
+}
+
+function formatoTiempoEditarVideo(segundos) {
+  const seg = Math.max(0, segundos);
+  const minutos = Math.floor(seg / 60);
+  const resto = (seg % 60).toFixed(1).padStart(4, "0");
+  return `${minutos}:${resto}`;
+}
+
+function dibujarTimelineEditarVideo() {
+  const total = edicionVideoDuracionTotal || 1;
+  const pctInicio = (edicionVideoInicio / total) * 100;
+  const pctFin = (edicionVideoFin / total) * 100;
+  rangoEditarVideo.style.left = `${pctInicio}%`;
+  rangoEditarVideo.style.width = `${Math.max(0, pctFin - pctInicio)}%`;
+  manijaInicioEditarVideo.style.left = `${pctInicio}%`;
+  manijaFinEditarVideo.style.left = `${pctFin}%`;
+  lecturaInicioEditarVideo.textContent = formatoTiempoEditarVideo(edicionVideoInicio);
+  lecturaFinEditarVideo.textContent = formatoTiempoEditarVideo(edicionVideoFin);
+  lecturaDuracionEditarVideo.textContent = formatoTiempoEditarVideo(edicionVideoFin - edicionVideoInicio);
+}
+
+async function abrirModalEditarVideo(slide) {
+  edicionVideoSlideActual = slide;
+  videoEditarVideo.src = urlVideoSlide(slide);
+  modalEditarVideo.hidden = false;
+
+  let total = slide.duracionRealVideo;
+  if (!total) {
+    total = await new Promise((resolve) => {
+      const onMeta = () => {
+        videoEditarVideo.removeEventListener("loadedmetadata", onMeta);
+        resolve(videoEditarVideo.duration || 0);
+      };
+      videoEditarVideo.addEventListener("loadedmetadata", onMeta);
+    });
+  }
+  edicionVideoDuracionTotal = total || 0;
+  edicionVideoInicio = slide.inicio ?? 0;
+  edicionVideoFin = slide.duracionCruda != null
+    ? edicionVideoInicio + slide.duracionCruda
+    : edicionVideoDuracionTotal;
+  dibujarTimelineEditarVideo();
+}
+
+function cerrarModalEditarVideo() {
+  modalEditarVideo.hidden = true;
+  videoEditarVideo.pause();
+  videoEditarVideo.removeAttribute("src");
+  videoEditarVideo.load();
+  edicionVideoSlideActual = null;
+}
+
+btnCerrarEditarVideo.addEventListener("click", cerrarModalEditarVideo);
+modalEditarVideo.addEventListener("click", (e) => {
+  if (e.target === modalEditarVideo) cerrarModalEditarVideo();
+});
+
+function fraccionDesdeClickEditarVideo(clientX) {
+  const rect = pistaEditarVideo.getBoundingClientRect();
+  return Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+}
+
+[manijaInicioEditarVideo, manijaFinEditarVideo].forEach((manija) => {
+  manija.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    edicionVideoArrastrando = manija.dataset.tipo;
+  });
+});
+
+window.addEventListener("pointermove", (e) => {
+  if (!edicionVideoArrastrando || !edicionVideoSlideActual) return;
+  const total = edicionVideoDuracionTotal || 1;
+  const seg = fraccionDesdeClickEditarVideo(e.clientX) * total;
+  if (edicionVideoArrastrando === "inicio") {
+    edicionVideoInicio = Math.max(0, Math.min(seg, edicionVideoFin - EDICION_VIDEO_TRAMO_MINIMO));
+    videoEditarVideo.currentTime = edicionVideoInicio;
+  } else {
+    edicionVideoFin = Math.min(total, Math.max(seg, edicionVideoInicio + EDICION_VIDEO_TRAMO_MINIMO));
+    videoEditarVideo.currentTime = edicionVideoFin;
+  }
+  dibujarTimelineEditarVideo();
+});
+
+window.addEventListener("pointerup", () => {
+  edicionVideoArrastrando = null;
+});
+
+btnConfirmarEditarVideo.addEventListener("click", () => {
+  if (!edicionVideoSlideActual) return;
+  const slide = edicionVideoSlideActual;
+  slide.inicio = edicionVideoInicio;
+  slide.duracionCruda = edicionVideoFin - edicionVideoInicio;
+  recalcularDuracionPorVelocidad(slide);
+  cerrarModalEditarVideo();
+  render();
 });
 
 // Evita perder el armado de slides/audio/cierre por un cierre de pestaña

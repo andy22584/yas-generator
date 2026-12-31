@@ -458,6 +458,7 @@ def generar():
     sin_zoom_crudos = request.form.getlist("sin_zoom")
     velocidades_crudas = request.form.getlist("velocidades")
     zoom_nivel_crudos = request.form.getlist("zoom_nivel")
+    inicios_crudos = request.form.getlist("inicios")
     archivo_cierre = request.files.get("cierre")
     archivo_musica = request.files.get("musica")
     musica_galeria_nombre = request.form.get("musica_galeria", "").strip()
@@ -519,6 +520,11 @@ def generar():
         # los slides quedan con el "fit" de siempre (comportamiento previo).
         zoom_nivel_crudos = [ZOOM_NIVEL_DEFAULT] * len(duraciones_crudas)
 
+    if not inicios_crudos:
+        # Compatibilidad con un form viejo que no manda inicios -- todos los
+        # videos arrancan desde el principio del clip (comportamiento previo).
+        inicios_crudos = ["0"] * len(duraciones_crudas)
+
     if not duraciones_crudas:
         return jsonify({"error": True, "mensaje": "Subí al menos un slide."}), 400
     if len(slides_tipo_crudos) != len(duraciones_crudas):
@@ -533,6 +539,8 @@ def generar():
         return jsonify({"error": True, "mensaje": "La cantidad de slides y de velocidades no coincide."}), 400
     if len(slides_tipo_crudos) != len(zoom_nivel_crudos):
         return jsonify({"error": True, "mensaje": "La cantidad de slides y de zoom_nivel no coincide."}), 400
+    if len(slides_tipo_crudos) != len(inicios_crudos):
+        return jsonify({"error": True, "mensaje": "La cantidad de slides y de inicios no coincide."}), 400
     if musica_volumen_crudos and len(musica_volumen_crudos) != len(slides_tipo_crudos):
         return jsonify({"error": True, "mensaje": "La cantidad de slides y de musica_volumen_original no coincide."}), 400
     for tipo in slides_tipo_crudos:
@@ -585,6 +593,22 @@ def generar():
         if velocidad not in VELOCIDADES_VALIDAS:
             return jsonify({"error": True, "mensaje": f"Velocidad no soportada: {velocidad!r}"}), 400
         velocidades.append(velocidad)
+
+    # Offset (en segundos) de donde arranca el recorte dentro del clip
+    # original -- lo elige el usuario con el timeline visual del modal
+    # "Edit Video" (ver abrirModalEditarVideo en app.js). Solo tiene
+    # sentido en un video real, pero igual viaja para todos los slides
+    # (mismo patrón que "velocidades"/"zoom_nivel") para no tener que
+    # mandar listas de distinto largo.
+    inicios = []
+    for valor in inicios_crudos:
+        try:
+            inicio = float(valor)
+        except ValueError:
+            return jsonify({"error": True, "mensaje": f"Inicio de recorte inválido: {valor!r}."}), 400
+        if inicio < 0:
+            return jsonify({"error": True, "mensaje": "El inicio de recorte no puede ser negativo."}), 400
+        inicios.append(inicio)
 
     # Validar contra la lista blanca de ffmpeg_builder -- el valor viaja
     # directo a un argumento de "-filter_complex" (sin shell de por
@@ -649,27 +673,32 @@ def generar():
 
     # Cuanto "-t" pedirle a cada video de entrada, y si hace falta
     # "-stream_loop" para cubrirlo -- se decide ACA (antes de armar el
-    # filtro). A velocidad 1.0 se mantiene el comportamiento historico
-    # (loopear para estirar un clip mas corto que la duracion asignada).
-    # A velocidad > 1.0 no se loopea (evita el bug ya resuelto: "el clip
-    # se repetia completo dos veces en 2x") y no hace falta decidir acá
-    # si el clip real alcanza o no -- ffmpeg_builder.py siempre congela
-    # el ultimo cuadro como margen y recorta a la duracion exacta de la
-    # slide, pase lo que pase con el metraje real. Antes esa decision se
-    # tomaba con la duracion que reporta ffprobe (_duracion_real_video),
-    # pero un bug real (2026-12-22) mostro que en una grabacion de
-    # pantalla de celular esa duracion de metadata puede no coincidir
-    # con la cantidad real de cuadros decodificables: cuando decia
-    # "alcanza" sin alcanzar de verdad, no se aplicaba ningun freeze de
-    # respaldo y el video final cortaba a mitad de los slides siguientes.
+    # filtro). A velocidad 1.0 Y sin recorte (inicio == 0, el video nunca
+    # pasó por el modal "Edit Video") se mantiene el comportamiento
+    # historico (loopear para estirar un clip mas corto que la duracion
+    # asignada). En cualquier otro caso (velocidad > 1.0, o el usuario
+    # recortó un tramo puntual con el timeline visual) no se loopea --
+    # evita el bug ya resuelto ("el clip se repetia completo dos veces en
+    # 2x") y, para un recorte, loopear no tendria sentido: si volviera a
+    # arrancar desde "inicio" en vez de seguir avanzando, se veria como un
+    # salto raro hacia atras en medio del tramo elegido a mano. Tampoco
+    # hace falta decidir acá si el clip real alcanza o no -- ffmpeg_builder.py
+    # siempre congela el ultimo cuadro como margen y recorta a la duracion
+    # exacta de la slide, pase lo que pase con el metraje real. Antes esa
+    # decision se tomaba con la duracion que reporta ffprobe
+    # (_duracion_real_video), pero un bug real (2026-12-22) mostro que en
+    # una grabacion de pantalla de celular esa duracion de metadata puede
+    # no coincidir con la cantidad real de cuadros decodificables: cuando
+    # decia "alcanza" sin alcanzar de verdad, no se aplicaba ningun freeze
+    # de respaldo y el video final cortaba a mitad de los slides siguientes.
     raws_a_pedir = []
     loops_necesarios = []
-    for ruta, duracion, velocidad in zip(rutas_slides, duraciones, velocidades):
+    for ruta, duracion, velocidad, inicio in zip(rutas_slides, duraciones, velocidades, inicios):
         if not _es_video(ruta.name):
             raws_a_pedir.append(None)
             loops_necesarios.append(False)
             continue
-        if velocidad == 1.0:
+        if velocidad == 1.0 and inicio == 0:
             raws_a_pedir.append(duracion)
             loops_necesarios.append(True)
         else:
@@ -702,14 +731,18 @@ def generar():
     ruta_filtro.write_text(filtro, encoding="utf-8")
 
     args = ["ffmpeg", "-y", "-hide_banner"]
-    for ruta, raw_a_pedir, hace_falta_loop in zip(rutas_slides, raws_a_pedir, loops_necesarios):
+    for ruta, raw_a_pedir, hace_falta_loop, inicio in zip(rutas_slides, raws_a_pedir, loops_necesarios, inicios):
         if _es_video(ruta.name):
             # El audio propio del clip nunca se mapea mas abajo, asi que
             # queda mudo en el resultado final sin hacer nada extra.
+            # "-ss" ANTES del "-i" (seek rápido, decodifica desde ahí en
+            # vez de leer todo el archivo y descartar el principio) -- en
+            # el caso con loop siempre es 0.0 (ver el criterio de arriba),
+            # así que no cambia nada del comportamiento histórico.
             if hace_falta_loop:
-                args += ["-stream_loop", "-1", "-t", str(raw_a_pedir), "-i", str(ruta)]
+                args += ["-stream_loop", "-1", "-ss", str(inicio), "-t", str(raw_a_pedir), "-i", str(ruta)]
             else:
-                args += ["-t", str(raw_a_pedir), "-i", str(ruta)]
+                args += ["-ss", str(inicio), "-t", str(raw_a_pedir), "-i", str(ruta)]
         else:
             # Sin "-t" acá a propósito: es un loop infinito de una sola
             # imagen -- el "trim" dentro del filtro (ver ffmpeg_builder.py)
